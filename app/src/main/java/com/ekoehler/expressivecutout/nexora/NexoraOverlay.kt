@@ -523,17 +523,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
     // WindowManager gets one resize before the transition and one when it settles.
     private fun layout(v: IslandView, x: Int, y: Int, w: Int, h: Int, passive:Boolean=keyguard.isKeyguardLocked) {
         val lp = params ?: return
+        val offsetX=x+(w/2)-screenWidthPx/2
         val touchFlags=if(passive)lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         val flags=if(inboxOpen)touchFlags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else touchFlags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
-        if(lp.x!=x || lp.y!=y || lp.width!=w || lp.height!=h || lp.flags!=flags) {
-            lp.x=x; lp.y=y; lp.width=w; lp.height=h;lp.flags=flags
+        if(lp.x!=offsetX || lp.y!=y || lp.width!=w || lp.height!=h || lp.flags!=flags) {
+            lp.x=offsetX; lp.y=y; lp.width=w; lp.height=h;lp.flags=flags
             runCatching { wm.updateViewLayout(v,lp) }
         }
     }
     private fun place(v: IslandView, x: Float, y: Float, w: Float, h: Float) {
         val lp=params ?: return
         v.visualX=x; v.visualY=y; v.visualWidth=w; v.visualHeight=h
-        v.drawX=x-lp.x; v.drawY=y-lp.y
+        v.drawX=x-(screenWidthPx/2-lp.width/2+lp.x); v.drawY=y-lp.y
         v.cameraX=centerX-x; v.cameraY=physicalY-y
         v.invalidate()
     }
@@ -550,10 +551,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val fromX=v.visualX; val fromY=v.visualY
         val fromW=v.visualWidth.takeIf{it>0f} ?: lp.width.toFloat()
         val fromH=v.visualHeight.takeIf{it>0f} ?: lp.height.toFloat()
-        val hostX=min(floor(fromX).toInt(),x)
-        val hostY=min(floor(fromY).toInt(),y)
-        val hostW=max(ceil(fromX+fromW).toInt(),x+w)-hostX
-        val hostH=max(ceil(fromY+fromH).toInt(),y+h)-hostY
+        val currentHostX=screenWidthPx/2-lp.width/2+lp.x
+        val hostX=min(currentHostX,min(floor(fromX).toInt(),x))
+        val hostY=min(lp.y,min(floor(fromY).toInt(),y))
+        val hostW=max(currentHostX+lp.width,max(ceil(fromX+fromW).toInt(),x+w))-hostX
+        val hostH=max(lp.y+lp.height,max(ceil(fromY+fromH).toInt(),y+h))-hostY
         layout(v,hostX,hostY,hostW.coerceAtLeast(1),hostH.coerceAtLeast(1),passive=true)
         place(v,fromX,fromY,fromW,fromH)
         val startAlpha=v.alpha
@@ -684,12 +686,13 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val lp = WindowManager.LayoutParams(seed, topHeight, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or (if(passive)WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0),
                 PixelFormat.TRANSLUCENT)
-            lp.gravity = Gravity.TOP or Gravity.LEFT
-            lp.x = (anchorX - seed / 2).coerceIn(0,(screenWidth-seed).coerceAtLeast(0))
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            val seedLeft=(anchorX-seed/2).coerceIn(0,(screenWidth-seed).coerceAtLeast(0))
+            lp.x = seedLeft+seed/2-screenWidth/2
             lp.y = anchorY
             lp.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             lp.title = "NEXORA"
-            try { wm.addView(v, lp); params = lp; targetWidth = 0; targetHeight = 0; place(v,lp.x.toFloat(),lp.y.toFloat(),seed.toFloat(),topHeight.toFloat()); v.alpha=if(preview!=0)1f else .2f; v.enter(); morph(v,width,height) } catch (_: Exception) { panel = null; params = null; return }
+            try { wm.addView(v, lp); params = lp; targetWidth = 0; targetHeight = 0; place(v,seedLeft.toFloat(),lp.y.toFloat(),seed.toFloat(),topHeight.toFloat()); v.alpha=if(preview!=0)1f else .2f; v.enter(); morph(v,width,height) } catch (_: Exception) { panel = null; params = null; return }
         } else {
             params?.let{lp->
                 val flags=if(passive)lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -866,8 +869,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         private var cachedPhoto:android.graphics.Bitmap?=null
         fun updateAssets(){val next=if(preview)null else NowPlayingBus.state.value?.albumArt?.asAndroidBitmap();if(next!==cachedAlbum){cachedAlbum=next;refreshAlbumTint(next)};cachedPhoto=if(keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()}
-        private val actualOrigin=IntArray(2)
-        private fun syncDrawOrigin(){getLocationOnScreen(actualOrigin);drawX=visualX-actualOrigin[0];drawY=visualY-actualOrigin[1]}
+        private fun syncDrawOrigin(){val lp=params ?: return;drawX=NexoraPolicy.centeredDrawOffset(visualX,visualWidth,width.toFloat(),screenWidthPx/2f+lp.x);drawY=visualY-lp.y}
         override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);invalidate()}
         private var downX = 0f; private var downY = 0f
         private var downCard:String?=null

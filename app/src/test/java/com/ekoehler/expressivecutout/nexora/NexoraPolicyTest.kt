@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun centeredMorphUsesMeasuredHostWidth(){
+        assertEquals(86f,NexoraPolicy.centeredDrawOffset(124f,152f,324f,200f),.001f)
+        assertEquals(0f,NexoraPolicy.centeredDrawOffset(124f,152f,152f,200f),.001f)
+        assertEquals(43f,NexoraPolicy.centeredDrawOffset(81f,238f,324f,200f),.001f)
+    }
     @Test fun activeRendererExpandedBodyIsConsistent(){
         assertEquals(100,NexoraPolicy.expandedBodyDp("music"))
         assertEquals(100,NexoraPolicy.expandedBodyDp("energy"))

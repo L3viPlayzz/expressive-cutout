@@ -19,6 +19,7 @@ internal object NexoraPolicy {
     fun compactMillis(seconds:Int):Long = seconds.coerceIn(0,10)*1000L
     fun shouldCollapse(now:Long, deadline:Long, ringing:Boolean):Boolean =
         !ringing && deadline>0L && now>=deadline
+    fun centeredDrawOffset(left:Float,shapeWidth:Float,hostWidth:Float,hostCenter:Float):Float = (hostWidth-shapeWidth)/2f+(left+shapeWidth/2f-hostCenter)
     fun expandedBodyDp(kind:String):Int = if(kind=="inbox")224 else 100
     fun safeHeight(requested:Int, cameraMinimum:Int):Int = maxOf(requested,cameraMinimum,1)
     fun motionMillis(base:Long, tempo:Int, reduced:Boolean):Long =
