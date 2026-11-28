@@ -79,14 +79,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var inboxRows:List<InboxNotification> = emptyList()
     private fun eligibleInbox()=if(enabled("inbox") && enabled("notifications")) NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (enabled("silent_notifications") || !it.silent)} else emptyList()
     private fun openInbox(){
-        if(ringing() || keyguard.isKeyguardLocked || !enabled("enabled"))return
+        if(ringing() || keyguard.isKeyguardLocked || !enabled("enabled") || !displayAwake())return
         val rows=eligibleInbox()
         if(rows.isEmpty())return
-        inboxOpen=true;inboxScroll=0f;browsing=false;expanded=true;autoCollapseAt=0L;autoFocus="inbox";selectedId=null
+        inboxOpen=true;inboxScroll=0f;flash=null;flashUntil=0L;browsing=false;expanded=true;autoCollapseAt=0L;autoFocus="inbox";selectedId=null
         render()
     }
     private fun closeInbox(){
-        inboxOpen=false;inboxRows=emptyList();inboxScroll=0f;expanded=false;browsing=false;autoFocus=null;selectedId=null
+        inboxOpen=false;inboxRows=emptyList();inboxScroll=0f;expanded=false;browsing=false;autoCollapseAt=0L;autoFocus=null;selectedId=null
         render()
     }
     private fun removeNotch(){
@@ -372,10 +372,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
         scope.launch { NexoraCalibration.requests.collect { request ->
             if(request.startsWith("demo_") && !BuildConfig.NEXORA_DEV)return@collect
             if(!ringing() && !keyguard.isKeyguardLocked && enabled("enabled")) {
-                if(request=="demo_clear"){flash=null;pending.clear();autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
+                if(request=="demo_clear"){inboxOpen=false;flash=null;pending.clear();autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
                 if(request=="demo_wifi" || request=="demo_bluetooth"){
                     val wifi=request=="demo_wifi"
-                    show(Card("connect",if(wifi)"Wi-Fi connected" else "Bluetooth connected",if(wifi)"NEXORA Lab" else "NEXORA Buds",BLUE,eventType=if(wifi)"WIFI_CONNECTED" else "BLUETOOTH_CONNECTED",badge=if(wifi)"NEXORA Lab" else "NEXORA Buds"));return@collect
+                    show(Card("connect",if(wifi)"Wi-Fi connected" else "Bluetooth connected",if(wifi)"NEXORA Lab" else "NEXORA Buds",BLUE,eventType=if(wifi)"WIFI_CONNECTED" else "BLUETOOTH_CONNECTED",badge=if(wifi)"NEXORA Lab" else "NEXORA Buds",demoId=++demoSerial));return@collect
                 }
                 if(request=="demo_unlock"){show(Card("unlock","Unlocked","Animation preview",GREEN,demoId=++demoSerial));return@collect}
                 if(request in listOf("demo_charge","demo_fast","demo_slow","demo_super")){
@@ -392,7 +392,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 autoFocus=if(NotificationInboxBus.items.value.any{it.progress==null})"message" else "progress"; render()
             }
         } }
-        scope.launch { ForegroundAppBus.packageName.collect{pkg->foregroundPackage=pkg;scheduleRender()} }
+        scope.launch { ForegroundAppBus.packageName.collect{pkg->
+            val previous=foregroundPackage;foregroundPackage=pkg
+            if(inboxOpen && previous!=null && pkg!=null && previous!=pkg && pkg!=service.packageName){closeInbox()}else scheduleRender()
+        } }
         scope.launch { NowPlayingBus.state.collect { scheduleRender() } }
         scope.launch { OnCallBus.state.collect { call ->
             val incoming = call?.ongoing == false
@@ -423,6 +426,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         render()
     }
     private fun openLive(kind: String) {
+        if(!enabled("enabled") || !displayAwake() || (keyguard.isKeyguardLocked && kind!="call"))return
         if(ringing() && kind!="call"){scheduleRender();return}
         inboxOpen=false;flash=null; flashUntil=0L
         autoFocus=kind
@@ -437,8 +441,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         // Incoming calls keep priority until answered or declined.
         val now=SystemClock.uptimeMillis()
         if(card.eventType=="CHARGING_STARTED" && flash?.eventType=="CHARGING_STARTED"){flash=card;scheduleRender();return}
-        if(card.kind=="progress" && flash?.key!=card.key && NotificationInboxBus.items.value.any{it.key==card.key && (it.progress!=null || it.progressIndeterminate)} && current?.key==card.key){render();return}
-        if(card.key!=null && card.key==flash?.key && card.kind==flash?.kind){
+        if(card.kind=="progress" && card.key!=null && flash?.key!=card.key && NotificationInboxBus.items.value.any{it.key==card.key && (it.progress!=null || it.progressIndeterminate)} && current?.key==card.key){render();return}
+        if(card.key!=null && card.key==flash?.key && card.kind==flash?.kind && (card.kind=="progress" || (card.title==flash?.title && card.detail==flash?.detail))){
             flash=card; render(); return
         }
         if(inboxOpen && card.kind in setOf("message","progress")){scheduleRender();return}
@@ -479,6 +483,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(now>=flashUntil || flash?.packageName?.let{it in mutedApps}==true) flash=null
         if(flash?.kind in listOf("message","progress") && !enabled("notifications"))flash=null
         if(focused()){flash=null;pending.clear()}
+        if(flash==null && !inboxOpen && !ringing() && autoFocus==null && autoCollapseAt>0L && current?.kind in setOf("message","progress","energy","unlock","connect","system")){autoCollapseAt=0L;expanded=false}
         pending.removeAll{(_,card)->card.packageName?.let{it in mutedApps}==true || (card.kind in listOf("message","progress") && !enabled("notifications"))}
         if(flash?.kind=="progress" && !enabled("live_progress"))flash=null
         while(pending.isNotEmpty() && now-pending.peekFirst()!!.first>30000L)pending.removeFirst()
@@ -498,7 +503,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             return listOf(Card("inbox","Notifications","",VIOLET))
         }
         if(inboxOpen){inboxOpen=false;expanded=false}
-        if(!focused() && enabled("notifications") && enabled("live_progress")) NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (it.progress!=null || it.progressIndeterminate) && it.key!=flash?.key}.take(5).forEach{
+        if(!focused() && enabled("notifications") && enabled("live_progress")) NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (enabled("silent_notifications") || !it.silent) && (it.progress!=null || it.progressIndeterminate) && it.key!=flash?.key}.take(5).forEach{
             result.add(Card("progress",if(enabled("message_text"))it.title.ifBlank{it.appName}else it.appName,it.appName,BLUE,key=it.key,progress=it.progress,appIcon=appIcon(it.packageName)))
         }
         if(!focused() && enabled("charge_live",false) && enabled("events") && enabled("event_energy") && plugged && batteryLevel>=0 && flash?.kind!="energy") result.add(chargingCard(Card("energy","Charging","$batteryLevel%",GREEN,progress=batteryLevel/100f,eventType="CHARGING_STARTED",badge="$batteryLevel%")))
@@ -720,7 +725,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         CutoutWidthBus.update(null,false,false)
         geometry?.cancel(); geometry = null; targetWidth = 0; targetHeight = 0
         vx=0f;vy=0f;vw=0f;vh=0f
-        panel?.let { it.animate().cancel(); runCatching { wm.removeViewImmediate(it) } }
+        panel?.let { it.cancelInput();it.animate().cancel(); runCatching { wm.removeViewImmediate(it) } }
         panel = null; params = null
     }
     fun onOrientationChanged(orientation: Int) { cancelNotchGesture();removeNotch();remove(); render() }
@@ -773,7 +778,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val top=panel?.topHeight ?: return
             if(y<top){closeInbox();return}
             val position=y-top-dp(32f)+inboxScroll
-            val row=(position/dp(60f)).toInt()
+            val row=NexoraPolicy.inboxIndex(position,dp(60f),inboxRows.size) ?: return
             if(y>=top+dp(32f) && y<top+dp(212f) && x>=dp(14f) && x<=(panel?.visualWidth ?: 0f)-dp(14f) && position>=0f)inboxRows.getOrNull(row)?.let{if(CutoutNotificationListenerService.openFromInbox(it.key,service,it.packageName))closeInbox() else android.widget.Toast.makeText(service,"Unable to open notification",android.widget.Toast.LENGTH_SHORT).show()}
             return
         }
@@ -1346,7 +1351,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if(!displayVisible)return
+            if(!displayVisible || !isAttachedToWindow)return
             if(BuildConfig.NEXORA_DEV && NexoraDiagnostics.enabled)NexoraDiagnostics.frame(System.nanoTime(),display?.refreshRate ?: 60f)
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
@@ -1556,7 +1561,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         inboxVelocity?.recycle();inboxVelocity=null
                         if(!inboxDrag && maxTravel<ViewConfiguration.get(service).scaledTouchSlop && SystemClock.uptimeMillis()-downTime<ViewConfiguration.getLongPressTimeout()){
                             val key=if(localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))inboxRows.getOrNull(((localY-topHeight-dp(32f)+inboxScroll)/dp(60f)).toInt())?.key else null
-                            if(key==inboxDownKey){if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);performClick();tap(localX,localY)}
+                            if(key==inboxDownKey && (key!=null || localY<topHeight)){if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);performClick();tap(localX,localY)}
                         }
                         inboxDrag=false;invalidate();return true
                     }
@@ -1567,14 +1572,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         -1->swipe(-1)
                         2->if(!ringing() && enabled("swipe_close")){inboxOpen=false;flash=null;pending.clear();expanded=false;browsing=false;selection=0;selectedId=null;autoCollapseAt=0L;autoFocus=null;render()}
                         5->if(enabled("swipe_shade") && !ringing() && !open){service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)}
-                        4->if(!ringing() && maxTravel<slop){
-                            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)
-                        }
+                        4->Unit // No hidden quick-settings shortcut.
                         0->if(maxTravel<slop && localX in 0f..visualWidth && localY in 0f..visualHeight){performClick();tap(localX,localY)}
                     }
                     return true
                 }
-                MotionEvent.ACTION_CANCEL->{touchActive=false;inboxVelocity?.recycle();inboxVelocity=null;return true}
+                MotionEvent.ACTION_CANCEL->{cancelInput();invalidate();return true}
                 else->return true
             }
         }

@@ -5,6 +5,7 @@ internal object NexoraPolicy {
     /** A delayed UI callback must still deliver a complete compact dwell. */
     fun compactDeadline(now:Long, previous:Long, dwell:Long):Long = maxOf(previous,now+dwell.coerceAtLeast(0L))
     fun nextRefresh(now:Long,collapse:Long,expiry:Long):Long? = listOf(collapse,expiry).filter{it>0L}.minOrNull()?.let{maxOf(now+1L,it)}
+    fun inboxIndex(position:Float,rowHeight:Float,count:Int):Int? = if(!position.isFinite() || !rowHeight.isFinite() || position<0f || rowHeight<=0f || count<=0)null else (position/rowHeight).toInt().takeIf{it in 0 until count}
     fun isDoubleTap(elapsed:Long,timeout:Long,distance:Float,slop:Float,pending:Boolean):Boolean = pending && elapsed in 0L..timeout && distance<=slop
     fun refreshDelay(now:Long,deadline:Long?,ticking:Boolean):Long? {
         val remaining=deadline?.let{(it-now).coerceAtLeast(1L)}

@@ -95,6 +95,7 @@ class CutoutAccessibilityService : AccessibilityService() {
         systemEvents = null
         overlay?.stop()
         overlay = null
+        ForegroundAppBus.update(null)
     }
 
     companion object {

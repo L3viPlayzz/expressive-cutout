@@ -10,7 +10,7 @@ internal enum class ChargeRate(val title:String,val badge:String) {
         }
         fun classify(samples:List<Float>,level:Int):ChargeRate {
             // Near full, normal tapering must not be mistaken for a slow charger.
-            if(samples.size<3 || level !in 0..79)return UNKNOWN
+            if(samples.size<3 || level !in 0..79 || samples.any{!it.isFinite() || it !in .1f..100f})return UNKNOWN
             val v=samples.sorted()
             if(v.last()-v.first()>maxOf(2f,v[v.size/2]*.45f))return UNKNOWN
             return when {v[v.size/2]<15f->SLOW;v[v.size/2]<20f->NORMAL;v[v.size/2]<40f->FAST;else->SUPERFAST}

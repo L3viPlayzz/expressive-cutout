@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun inboxHitTestingRejectsInvalidRows(){
+        assertNull(NexoraPolicy.inboxIndex(-1f,60f,3))
+        assertNull(NexoraPolicy.inboxIndex(Float.NaN,60f,3))
+        assertNull(NexoraPolicy.inboxIndex(180f,60f,3))
+        assertEquals(2,NexoraPolicy.inboxIndex(179f,60f,3)!!)
+        assertNull(NexoraPolicy.inboxIndex(0f,0f,3))
+    }
+    @Test fun invalidBatterySamplesNeverClaimSpeed(){
+        assertEquals(ChargeRate.UNKNOWN,ChargeRate.classify(listOf(Float.NaN,20f,20f),40))
+        assertEquals(ChargeRate.UNKNOWN,ChargeRate.classify(listOf(-1f,20f,20f),40))
+        assertEquals(ChargeRate.UNKNOWN,ChargeRate.classify(listOf(101f,101f,101f),40))
+    }
     @Test fun delayedCollapseRetainsCompactDwell(){
         assertEquals(9000L,NexoraPolicy.compactDeadline(6000L,7000L,3000L))
         assertEquals(9000L,NexoraPolicy.compactDeadline(4000L,9000L,3000L))

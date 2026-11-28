@@ -30,8 +30,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Assemble edition
         run: ./gradlew assemble${{ matrix.variant }}Debug --no-daemon
-      - name: Test NEXORA policy
-        run: ./gradlew test${{ matrix.variant }}DebugUnitTest --tests "com.ekoehler.expressivecutout.nexora.NexoraPolicyTest" --no-daemon
+      - name: Run unit tests
+        run: ./gradlew test${{ matrix.variant }}DebugUnitTest --no-daemon
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests-${{ matrix.folder }}
+          path: app/build/test-results/test${{ matrix.variant }}DebugUnitTest/
+          if-no-files-found: ignore
       - name: Android lint (release gate)
         run: ./gradlew lint${{ matrix.variant }}Debug --no-daemon
       - name: Prepare edition APK
