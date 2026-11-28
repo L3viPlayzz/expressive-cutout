@@ -301,8 +301,8 @@ class NexoraActivity : Activity() {
                 button("Gestures","Island touch preferences"){go("gestures")}
                 if(isDev){heading("DEVELOPER");button("Motion Lab","Simulated events, real test notifications and diagnostics"){go("lab")}}
                 heading("SYSTEM")
-                button("Setup & Shizuku","Permissions in one place"){go("access")}
-                button("Status bar","Optional Shizuku status bar controls"){go("statusbar")}
+                button(if(isDev)"Setup & Shizuku" else "Setup","Permissions in one place"){go("access")}
+                if(isDev)button("Status bar","Optional Shizuku status bar controls"){go("statusbar")}
                 button("About","Version, credits and source code"){go("about")}
             }
             "appearance"->{
@@ -374,6 +374,11 @@ class NexoraActivity : Activity() {
                 button("Connected test call","Test call duration"){testCall(TestCaller.Kind.CONNECTED)}
                 button("End simulated call","Does not end real calls"){if(OnCallBus.state.value?.packageName==packageName)TestCaller.end()}
                 heading("DIAGNOSTICS")
+                button(if(NexoraDiagnostics.enabled)"Stop frame sampling" else "Start frame sampling","Actual overlay draw intervals; not GPU presentation FPS"){
+                    if(NexoraDiagnostics.enabled){val report=NexoraDiagnostics.summary();val log=NexoraDiagnostics.log();NexoraDiagnostics.reset(false);android.app.AlertDialog.Builder(this).setTitle("Motion report").setMessage(report+"\\n"+log).setPositiveButton("OK",null).show();drawPage()}
+                    else {NexoraDiagnostics.reset(true);drawPage()}
+                }
+                if(NexoraDiagnostics.enabled){add(label(NexoraDiagnostics.summary(),13f,muted),4);add(label(NexoraDiagnostics.log(),12f,muted),8)}
                 add(label("Version: "+BuildConfig.VERSION_NAME+" • "+packageName,13f,muted),4)
                 add(label("Overlay: "+CutoutAccessibilityService.bound.value+" • Listener: "+CutoutNotificationListenerService.bound.value,13f,muted),4)
                 add(label("Shizuku: "+ShizukuState.status.value.name+" • Android API "+android.os.Build.VERSION.SDK_INT,13f,muted),4)
@@ -479,7 +484,8 @@ class NexoraActivity : Activity() {
                 add(label("Tap the camera opening for the notification inbox. Scroll vertically; tap a notification to open its app. Tap outside the camera area to expand a live activity. Incoming calls override navigation gestures until answered or declined.",14f,muted))
             }
             "access"->{
-                pageFrame("Setup & Shizuku","Grant the permissions needed for NEXORA.")
+                pageFrame(if(isDev)"Setup & Shizuku" else "Setup","Grant the permissions needed for NEXORA.")
+                if(isDev){
                 button("Shizuku",ShizukuState.status.value.name.replace('_',' ')){
                     if(ShizukuState.status.value==ShizukuStatus.PERMISSION_REQUIRED)ShizukuState.requestPermission()
                     else if(ShizukuState.status.value!=ShizukuStatus.READY)Permissions.openShizuku(this)
@@ -489,6 +495,7 @@ class NexoraActivity : Activity() {
                     if(!granting)confirmGrantAll()
                 }
                 grantSummary?.let{add(label(it,14f,muted),12)}
+                }
                 heading("INDIVIDUAL PERMISSIONS")
                 button("Accessibility overlay",if(Permissions.isAccessibilityGranted(this))"Granted"+if(CutoutAccessibilityService.bound.value)" • connected" else " • waiting for service" else "Not granted"){Permissions.openAccessibilitySettings(this)}
                 button("Notification access",if(Permissions.isNotificationAccessGranted(this))"Granted"+if(CutoutNotificationListenerService.bound.value)" • connected" else " • waiting for service" else "Not granted"){Permissions.openNotificationAccessSettings(this)}
@@ -508,7 +515,7 @@ class NexoraActivity : Activity() {
                 }
                 add(label("Only connection labels are used. No location tracking or background location permission. Names are shown when Android makes them available.",13f,muted))
                 button("Refresh status","Recheck actual Android grants and Shizuku connection"){ShizukuState.refresh();drawPage()}
-                add(label("Shizuku must be running and authorized. Android or device restrictions may block individual grants; these remain available above.",13f,muted))
+                if(isDev)add(label("Shizuku is optional. Android or device restrictions may block individual grants; these remain available above.",13f,muted))
             }
             "statusbar"->{
                 pageFrame("Status bar","Optional Shizuku controls. System alerts are kept by default.")

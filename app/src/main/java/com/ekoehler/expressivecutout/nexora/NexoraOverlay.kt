@@ -43,7 +43,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val pending = java.util.ArrayDeque<Pair<Long,Card>>()
     private var inboxScroll=0f
     private fun inboxMaxScroll()=max(0f,dp(60f)*inboxRows.size-dp(180f))
-    private fun signatureOnly(card:Card?)=card?.kind in setOf("unlock","connect","system","lock")
+    private fun signatureOnly(card:Card?)=when(card?.kind){"unlock","connect","system","lock"->true;else->false}
     private var inboxOpen=false
     private var notchTarget:View?=null
     private var notchBounds:Rect?=null
@@ -532,6 +532,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val x=(anchorX-w/2).coerceIn(0,(screenWidthPx-w).coerceAtLeast(0))
         val y=anchorY
         if (!dismiss && !leaving && targetWidth==w && targetHeight==h && targetX==x && targetY==y) return
+        if(BuildConfig.NEXORA_DEV)NexoraDiagnostics.boundary(if(dismiss)"dismiss" else if(h>v.visualHeight)"expand" else "collapse")
         v.cancelInput()
         geometry?.cancel()
         targetWidth=w; targetHeight=h; targetX=x; targetY=y
@@ -840,8 +841,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private var pageDirection=1
         fun pageTransition(direction:Int){pageDirection=direction;pageBegan=SystemClock.uptimeMillis();invalidate()}
         private var cachedAlbum:android.graphics.Bitmap?=null
+        private var albumTint=VIOLET
+        private var albumShader:LinearGradient=signature
+        private fun refreshAlbumTint(bitmap:android.graphics.Bitmap?){
+            albumTint=VIOLET
+            if(bitmap!=null && !bitmap.isRecycled){
+                val sample=runCatching{bitmap.getPixel(bitmap.width/2,bitmap.height/2)}.getOrNull()
+                if(sample!=null)albumTint=blend(VIOLET,sample,.42f)
+            }
+            albumShader=LinearGradient(0f,0f,1f,1f,blend(BLUE,albumTint,.28f),blend(albumTint,Color.WHITE,.23f),Shader.TileMode.CLAMP)
+        }
         private var cachedPhoto:android.graphics.Bitmap?=null
-        fun updateAssets(){cachedAlbum=if(preview)null else NowPlayingBus.state.value?.albumArt?.asAndroidBitmap();cachedPhoto=if(keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()}
+        fun updateAssets(){val next=if(preview)null else NowPlayingBus.state.value?.albumArt?.asAndroidBitmap();if(next!==cachedAlbum){cachedAlbum=next;refreshAlbumTint(next)};cachedPhoto=if(keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()}
         private var downX = 0f; private var downY = 0f
         private var downCard:String?=null
         private var downExpanded=false
@@ -889,8 +900,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
             gradientMatrix.reset()
             gradientMatrix.setScale(w.coerceAtLeast(1f),h.coerceAtLeast(1f))
             gradientMatrix.postTranslate(x,y)
-            signature.setLocalMatrix(gradientMatrix)
-            paint.shader = signature
+            val shader=if(card.kind=="music")albumShader else signature
+            shader.setLocalMatrix(gradientMatrix)
+            paint.shader = shader
         }
         private fun album(canvas: Canvas,x: Float,y: Float,s: Float,r: Float) {
             rect.set(x,y,x+s,y+s)
@@ -1303,7 +1315,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     if(icon!=null){icon.setBounds(ix.toInt(),iy.toInt(),(ix+size).toInt(),(iy+size).toInt());icon.draw(canvas)}
                     val tx=l+dp(46f);val available=r-tx-dp(22f)
                     val show=enabled("message_text")
-                    text(canvas,item.appName,tx,yy+dp(13f),10f,0xFFB8B4D3.toInt(),available,true)
+                    val mins=((System.currentTimeMillis()-item.postTimeMs)/60000L).coerceAtLeast(0L)
+                    val stamp=when{mins<1L->"now";mins<60L->"${mins}m";mins<1440L->"${mins/60L}h";else->"${mins/1440L}d"}
+                    text(canvas,item.appName,tx,yy+dp(13f),10f,0xFFB8B4D3.toInt(),(available-dp(34f)).coerceAtLeast(0f),true)
+                    text(canvas,stamp,r-dp(48f),yy+dp(13f),9f,0xFF9DA1AA.toInt(),dp(32f))
                     text(canvas,if(show)item.title.ifBlank{item.appName}else "Notification",tx,yy+dp(29f),13f,Color.WHITE,available,true)
                     text(canvas,if(show)item.body.ifBlank{item.appName}else "Tap to open",tx,yy+dp(44f),11f,0xFF9DA1AA.toInt(),available)
                     color(0xFF777D8C.toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.3f);paint.strokeCap=Paint.Cap.ROUND
@@ -1324,6 +1339,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if(!displayVisible)return
+            if(BuildConfig.NEXORA_DEV && NexoraDiagnostics.enabled)NexoraDiagnostics.frame(System.nanoTime(),display?.refreshRate ?: 60f)
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
             if(w<=0f || h<=0f)return
