@@ -438,10 +438,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val now=SystemClock.uptimeMillis()
         if(card.eventType=="CHARGING_STARTED" && flash?.eventType=="CHARGING_STARTED"){flash=card;scheduleRender();return}
         if(card.kind=="progress" && flash?.key!=card.key && NotificationInboxBus.items.value.any{it.key==card.key && (it.progress!=null || it.progressIndeterminate)} && current?.key==card.key){render();return}
-        if(card.kind=="progress" && card.key!=null && card.key==flash?.key){
+        if(card.key!=null && card.key==flash?.key && card.kind==flash?.kind){
             flash=card; render(); return
         }
-        if(ringing() || inboxOpen || (flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
+        if(ringing() || inboxOpen || (card.demoId==null && flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (card.demoId==null && enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
             if(card.key!=null)pending.removeAll{it.second.key==card.key}
             if(pending.size>=8)pending.removeFirst()
             pending.addLast(now to card)
@@ -472,6 +472,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(NexoraPolicy.shouldCollapse(now,autoCollapseAt,ringing())){
             autoCollapseAt=0L; expanded=false
             if(signatureOnly(flash)){flash=null;flashUntil=0L;selectedId=null;selection=0}
+            else if(flash!=null)flashUntil=NexoraPolicy.compactDeadline(now,flashUntil,compactMs())
         }
         if(now>=flashUntil || flash?.packageName?.let{it in mutedApps}==true) flash=null
         if(flash?.kind in listOf("message","progress") && !enabled("notifications"))flash=null
@@ -575,6 +576,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 override fun onAnimationCancel(animation:android.animation.Animator){cancelled=true}
                 override fun onAnimationEnd(animation:android.animation.Animator){
                     if(cancelled)return
+                    geometry=null
                     vx=0f;vy=0f;vw=0f;vh=0f
                     if(dismiss && leaving){remove();syncNotch();return}
                     layout(v,x,y,w,h);place(v,x.toFloat(),y.toFloat(),w.toFloat(),h.toFloat())
@@ -698,7 +700,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         v.invalidate()
         if (preview != 0 || inboxOpen) return
         val now=SystemClock.uptimeMillis()
-        val nextDeadline=listOf(autoCollapseAt,if(flash!=null)flashUntil else 0L).filter{it>now}.minOrNull()
+        val nextDeadline=NexoraPolicy.nextRefresh(now,autoCollapseAt,if(flash!=null)flashUntil else 0L)
         // Static music/charging/connection cards do not need a full render every second.
         // Only a ticking timer or active call needs periodic text updates.
         val tick=next.kind=="timer" || (next.kind=="call" && OnCallBus.state.value?.ongoing==true)
@@ -773,8 +775,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
             return
         }
         if(signatureOnly(c)){flash=null;flashUntil=0L;expanded=false;selectedId=null;render();return}
-        if (!expanded) { expanded = true; render(); return }
-        if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(c.kind=="energy"){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
+        if (!expanded) { expanded = true;if(flash!=null){autoCollapseAt=SystemClock.uptimeMillis()+expandedMs();flashUntil=autoCollapseAt+compactMs()};render();return }
+        if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(flash!=null){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
         if (keyguard.isKeyguardLocked) return
         if (c.kind == "music" && y > (panel?.topHeight ?: 0f) + dp(58f)) {
             NowPlayingBus.state.value?.transport?.let {

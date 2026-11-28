@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun delayedCollapseRetainsCompactDwell(){
+        assertEquals(9000L,NexoraPolicy.compactDeadline(6000L,7000L,3000L))
+        assertEquals(9000L,NexoraPolicy.compactDeadline(4000L,9000L,3000L))
+        assertEquals(5001L,NexoraPolicy.nextRefresh(5000L,4000L,7000L)!!)
+        assertEquals(7000L,NexoraPolicy.nextRefresh(5000L,0L,7000L)!!)
+        assertNull(NexoraPolicy.nextRefresh(5000L,0L,0L))
+    }
     @Test fun staticActivitiesDoNotPoll(){
         assertNull(NexoraPolicy.refreshDelay(1000,null,false))
         assertEquals(3000L,NexoraPolicy.refreshDelay(1000,4000,false)!!)
