@@ -1013,7 +1013,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 val start=max(cameraX+cameraRadius+dp(5f),w-dp(10f)-waveW)
                 if(start+waveW<w-dp(4f)) {
                     for(i in 0..4) {
-                        val envelope=if(playing) .52f+.25f*sin(age*4.2f+i*.82f)+.17f*sin(age*6.6f-i*.61f) else .22f
+                        val envelope=if(playing) .53f+.23f*sin(age*4.2f+i*.94f)+.15f*sin(age*7.2f-i*.73f) else .22f
                         val bar=NexoraPolicy.glyphSize(dp(waveHeights[i]*envelope),dp(24f),2f*min(cameraY,topHeight-cameraY)-dp(4f))
                         val bx=start+i*dp(5f)
                         gradient(bx,cameraY-bar/2,dp(3f),bar)
@@ -1041,6 +1041,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 val end=margin+(w-2*margin)*progress
                 gradient(margin,barY,w-2*margin,0f)
                 canvas.drawRoundRect(margin,barY,end,barY+dp(3.5f),dp(1.75f),dp(1.75f),paint)
+                color(blend(albumTint,Color.WHITE,.65f));canvas.drawCircle(end.coerceIn(margin,w-margin),barY+dp(1.75f),dp(2.2f),paint)
             }
             val buttonsY=y+dp(73f)
             val controls=NexoraPolicy.phase(expansion,.38f,.95f)
@@ -1118,13 +1119,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
                             if(u<=0f || u>=1f)continue
                             val q=NexoraPolicy.smoothstep(u)
                             val fade=NexoraPolicy.pulse(u,0f,1f)
-                            val r=10f+10f*q
-                            color(blend(GREEN,0xFFC6FFE8.toInt(),q),(175*fade).toInt())
+                            val r=9f+12f*q
+                            color(blend(GREEN,0xFFD8FFF2.toInt(),q),(195*fade).toInt())
                             paint.style=Paint.Style.STROKE;paint.strokeWidth=1.2f+fade*.9f;paint.strokeCap=Paint.Cap.ROUND
-                            val sweep=42f+52f*q
-                            val angle=-90f+q*270f+i*28f
+                            val sweep=30f+86f*q
+                            val angle=-90f+q*240f+i*32f
                             canvas.drawArc(-r,-r,r,r,angle,sweep,false,paint)
                             canvas.drawArc(-r,-r,r,r,angle+180f,sweep,false,paint)
+                            // Bright current heads, no blur or offscreen layer.
+                            val rad=(angle+sweep)*PI.toFloat()/180f
+                            color(0xFFD8FFF2.toInt(),(210*fade).toInt())
+                            canvas.drawCircle(r*cos(rad),r*sin(rad),.85f+.35f*fade,paint)
+                            canvas.drawCircle(-r*cos(rad),-r*sin(rad),.85f+.35f*fade,paint)
                         }
                     }
                     val bolt=NexoraPolicy.phase(age,.06f,.48f)
@@ -1139,9 +1145,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val morph=if(unlocked)NexoraPolicy.phase(age,.28f,.76f)else 0f
                     val settle=if(unlocked)NexoraPolicy.phase(age,.70f,1.04f)else 0f
                     val orbitFade=if(unlocked)1f-.62f*settle else 1f
-                    val angle=if(unlocked)140f*lift else 0f
-                    val radius=21f-2f*morph+2f*settle
-                    val sweep=if(unlocked)112f-40f*morph+78f*settle else 104f
+                    val angle=if(unlocked)180f*lift else 0f
+                    val radius=21f-3f*morph+3f*settle
+                    val sweep=if(unlocked)112f-64f*morph+100f*settle else 104f
                     color(tone,(220*orbitFade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=2.2f;paint.strokeCap=Paint.Cap.ROUND
                     canvas.drawArc(-radius,-radius,radius,radius,-90f+angle,sweep,false,paint)
                     color(blend(BLUE,GREEN,success),(220*orbitFade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=2.2f
@@ -1169,9 +1175,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         val alpha=NexoraPolicy.pulse(age,.62f,1.16f)
                         if(alpha>0f){
                             color(0xFFB4FFE0.toInt(),(125*alpha).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1.3f
-                            val r=13f+9f*wave
-                            canvas.drawArc(-r,-r,r,r,-45f-50f*wave,55f,false,paint)
-                            canvas.drawArc(-r,-r,r,r,135f-50f*wave,55f,false,paint)
+                            val r=12f+10f*wave
+                            canvas.drawArc(-r,-r,r,r,-45f-80f*wave,55f+42f*wave,false,paint)
+                            canvas.drawArc(-r,-r,r,r,135f-80f*wave,55f+42f*wave,false,paint)
+                            color(0xFFE0FFF3.toInt(),(160*alpha).toInt())
+                            for(i in 0..3){val theta=(45f+i*90f+24f*wave)*PI.toFloat()/180f;canvas.drawCircle(r*cos(theta),r*sin(theta),1.1f*(1f-wave)+.3f,paint)}
                         }
                     }
                 }
@@ -1410,7 +1418,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             // Reserve the physical camera area even while an icon travels between sizes.
             cameraMask.reset();cameraMask.addOval(cameraX-cameraRadius,cameraY-cameraHalfHeight,cameraX+cameraRadius,cameraY+cameraHalfHeight,Path.Direction.CW)
             canvas.clipOutPath(cameraMask)
-            val reveal=if(reducedMotion)1f else NexoraPolicy.phase(age,0f,.11f)
+            val reveal=if(reducedMotion)1f else NexoraPolicy.phase(age,0f,.16f)
             if(reveal<.999f)canvas.saveLayerAlpha(0f,0f,w,h,((1f-(1f-reveal)*(1f-reveal))*255).toInt()) else canvas.save()
             try {
             // Reference has a pure black silhouette without a visible outline.
