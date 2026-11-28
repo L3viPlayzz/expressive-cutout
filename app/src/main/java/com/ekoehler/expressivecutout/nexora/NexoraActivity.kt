@@ -381,6 +381,8 @@ class NexoraActivity : Activity() {
                 button("Bluetooth connection","Sample accessory: NEXORA Buds"){requestIsland("demo_bluetooth")}
                 button("Wake Signature","Sample locked capsule"){requestIsland("demo_lock")}
                 button("Unlock Signature","Sample confirmation"){requestIsland("demo_unlock")}
+                button("Unlock • Face concept","DEV simulation only • no biometric detection"){requestIsland("demo_face")}
+                button("Unlock • Fingerprint concept","DEV simulation only • no biometric detection"){requestIsland("demo_fingerprint")}
                 button("Music preview","Real size calibration with sample artwork"){calibrating=true;calibrationMode=2;drawCalibration()}
                 button("Rapid event sequence","Eight local events, 450 ms apart; stresses interrupted transitions"){
                     if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,"Enable the Dev Island first",Toast.LENGTH_SHORT).show();return@button}
