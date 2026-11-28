@@ -875,13 +875,19 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private var cachedAlbum:android.graphics.Bitmap?=null
         private var albumTint=VIOLET
         private var albumShader:LinearGradient=signature
+        private var musicAtmosphere=RadialGradient(.5f,.5f,.72f,intArrayOf(0xFF20203F.toInt(),0xFF101322.toInt(),Color.BLACK),floatArrayOf(0f,.55f,1f),Shader.TileMode.CLAMP)
+        private var musicRail=LinearGradient(0f,0f,1f,0f,intArrayOf(BLUE,VIOLET,0xFFF2D4FF.toInt()),null,Shader.TileMode.CLAMP)
+        private val musicMatrix=Matrix()
         private fun refreshAlbumTint(bitmap:android.graphics.Bitmap?){
             albumTint=VIOLET
+            var secondary=BLUE
             if(bitmap!=null && !bitmap.isRecycled){
-                val sample=runCatching{bitmap.getPixel(bitmap.width/2,bitmap.height/2)}.getOrNull()
-                if(sample!=null)albumTint=blend(VIOLET,sample,.42f)
+                val samples=runCatching{intArrayOf(bitmap.getPixel(bitmap.width/4,bitmap.height/4),bitmap.getPixel(bitmap.width*3/4,bitmap.height*3/4),bitmap.getPixel(bitmap.width/2,bitmap.height/2))}.getOrNull()
+                if(samples!=null){albumTint=blend(VIOLET,samples[2],.55f);secondary=blend(BLUE,samples[0],.55f)}
             }
-            albumShader=LinearGradient(0f,0f,1f,1f,blend(BLUE,albumTint,.28f),blend(albumTint,Color.WHITE,.23f),Shader.TileMode.CLAMP)
+            albumShader=LinearGradient(0f,0f,1f,1f,secondary,blend(albumTint,Color.WHITE,.30f),Shader.TileMode.CLAMP)
+            musicAtmosphere=RadialGradient(.35f,.2f,.85f,intArrayOf(blend(Color.BLACK,albumTint,.24f),blend(Color.BLACK,secondary,.12f),Color.BLACK),floatArrayOf(0f,.50f,1f),Shader.TileMode.CLAMP)
+            musicRail=LinearGradient(0f,0f,1f,0f,intArrayOf(secondary,albumTint,blend(albumTint,Color.WHITE,.65f)),null,Shader.TileMode.CLAMP)
         }
         private var cachedPhoto:android.graphics.Bitmap?=null
         fun updateAssets(){val next=if(preview)null else NowPlayingBus.state.value?.albumArt?.asAndroidBitmap();if(next!==cachedAlbum){cachedAlbum=next;refreshAlbumTint(next)};cachedPhoto=if(keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()}
@@ -976,7 +982,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             color(Color.WHITE)
             paint.strokeCap=Paint.Cap.ROUND
             paint.strokeWidth=s*.13f
-            val paused=!preview && NowPlayingBus.state.value?.isPlaying!=true
+            val paused=!preview && card.demoId==null && NowPlayingBus.state.value?.isPlaying!=true
             if(kind==0 && !paused) {
                 canvas.drawLine(x-s*.22f,y-s*.43f,x-s*.22f,y+s*.43f,paint)
                 canvas.drawLine(x+s*.22f,y-s*.43f,x+s*.22f,y+s*.43f,paint)
@@ -994,6 +1000,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
             // A single album cover travels between compact and expanded geometry.
             // Its corners and size morph together, rather than fading between duplicate images.
             val t=NexoraPolicy.smoothstep(expansion)
+            if(t>0f){
+                color(Color.WHITE,(230*t).toInt());musicMatrix.setScale(w,h);musicAtmosphere.setLocalMatrix(musicMatrix);paint.shader=musicAtmosphere
+                canvas.drawRect(0f,topHeight*.65f,w,h,paint);paint.shader=null
+            }
             val small=NexoraPolicy.glyphSize(dp(20f),cameraX-cameraRadius-dp(13f),2f*min(cameraY,topHeight-cameraY)-dp(4f))
             val artSize=small+(dp(43f)-small)*t
             val artX=dp(9f)+dp(12f)*t
@@ -1008,7 +1018,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val compactAlpha=(1f-NexoraPolicy.phase(expansion,.03f,.64f))*((w-dp(82f))/dp(40f)).coerceIn(0f,1f)
             if(compactAlpha>0f) {
                 if(compactAlpha<.999f) canvas.saveLayerAlpha(0f,0f,w,h,(compactAlpha*255).toInt()) else canvas.save()
-                val playing=!reducedMotion && (preview || NowPlayingBus.state.value?.isPlaying==true)
+                val playing=!reducedMotion && (preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true)
                 val waveW=dp(25f)
                 val start=max(cameraX+cameraRadius+dp(5f),w-dp(10f)-waveW)
                 if(start+waveW<w-dp(4f)) {
@@ -1034,14 +1044,15 @@ class NexoraOverlay(private val service: AccessibilityService) {
             text(canvas,card.title,tx,artY+dp(16f),15f,Color.WHITE,w-tx-margin,true)
             text(canvas,card.detail.ifBlank{"Now playing"},tx,artY+dp(34f),12f,0xFF9DA1AA.toInt(),w-tx-margin)
             val barY=y+dp(50f)
-            color(0xFF292929.toInt())
-            canvas.drawRoundRect(margin,barY,w-margin,barY+dp(3.5f),dp(1.75f),dp(1.75f),paint)
-            val progress=if(preview) .60f else NowPlayingBus.state.value?.progress?.fractionAt(SystemClock.elapsedRealtime())
+            color(blend(0xFF20232D.toInt(),albumTint,.16f))
+            canvas.drawRoundRect(margin,barY,w-margin,barY+dp(4f),dp(2f),dp(2f),paint)
+            val progress=if(preview || card.demoId!=null) .60f else NowPlayingBus.state.value?.progress?.fractionAt(SystemClock.elapsedRealtime())
             if(progress!=null && progress>0f) {
-                val end=margin+(w-2*margin)*progress
-                gradient(margin,barY,w-2*margin,0f)
-                canvas.drawRoundRect(margin,barY,end,barY+dp(3.5f),dp(1.75f),dp(1.75f),paint)
-                color(blend(albumTint,Color.WHITE,.65f));canvas.drawCircle(end.coerceIn(margin,w-margin),barY+dp(1.75f),dp(2.2f),paint)
+                val end=margin+(w-2*margin)*progress.coerceIn(0f,1f)
+                color(albumTint,45);canvas.drawRoundRect(margin,barY-dp(2f),end,barY+dp(6f),dp(4f),dp(4f),paint)
+                color(Color.WHITE);musicMatrix.setScale((w-2*margin).coerceAtLeast(1f),1f);musicMatrix.postTranslate(margin,barY);musicRail.setLocalMatrix(musicMatrix);paint.shader=musicRail
+                canvas.drawRoundRect(margin,barY,end,barY+dp(4f),dp(2f),dp(2f),paint);paint.shader=null
+                color(blend(albumTint,Color.WHITE,.72f));canvas.drawCircle(end,barY+dp(2f),dp(3f),paint)
             }
             val buttonsY=y+dp(73f)
             val controls=NexoraPolicy.phase(expansion,.38f,.95f)
@@ -1049,7 +1060,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 if(controls<.999f)canvas.saveLayerAlpha(0f,0f,w,h,(controls*255).toInt())else canvas.save()
                 val gap=dp(5f)*(1f-controls)
                 transport(canvas,w*.34f+gap,buttonsY+gap,-1,dp(18f)*(.9f+.1f*controls))
-                color(0xFF20232D.toInt());canvas.drawCircle(w*.50f,buttonsY+gap,dp(17f),paint)
+                color(blend(0xFF151824.toInt(),albumTint,.26f));canvas.drawCircle(w*.50f,buttonsY+gap,dp(18f),paint)
+                color(blend(albumTint,Color.WHITE,.25f),160);paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(.85f);canvas.drawCircle(w*.50f,buttonsY+gap,dp(17.5f),paint);paint.style=Paint.Style.FILL
                 transport(canvas,w*.50f,buttonsY+gap,0,dp(18f))
                 transport(canvas,w*.66f-gap,buttonsY+gap,1,dp(18f)*(.9f+.1f*controls))
                 canvas.restore()
@@ -1096,6 +1108,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 canvas.scale(diameter/48f,diameter/48f)
                 // An orbit resolves into a complete ring; no glow or particles outside the pill.
                 val orbit=if(isEnergy)NexoraPolicy.phase(age,.04f,.80f) else if(unlocked)success else NexoraPolicy.phase(age,0f,.75f)
+                if(!reduced && age<1.2f){
+                    val flare=NexoraPolicy.pulse(age,.02f,1.2f)
+                    val spin=NexoraPolicy.phase(age,.02f,1.16f)
+                    color(tone,(75*flare).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=3.5f;paint.strokeCap=Paint.Cap.ROUND
+                    canvas.drawArc(-23f,-23f,23f,23f,-90f+260f*spin,38f+72f*flare,false,paint)
+                    color(blend(tone,Color.WHITE,.64f),(180*flare).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1f
+                    canvas.drawArc(-23f,-23f,23f,23f,-90f+260f*spin,22f,false,paint)
+                }
                 color(tone,if(isEnergy)45 else 65);paint.style=Paint.Style.STROKE;paint.strokeWidth=2.1f;paint.strokeCap=Paint.Cap.ROUND
                 canvas.drawCircle(0f,0f,21f,paint)
                 if(isEnergy){
