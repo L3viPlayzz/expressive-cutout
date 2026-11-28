@@ -4,6 +4,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun collapseKeepsCenterThroughEveryFrame(){
+        for(i in 0..340){val q=NexoraPolicy.motionPosition(i/340f,0f);val w=NexoraPolicy.lerp(324f,152f,q);val left=NexoraPolicy.centeredLeft(200f,w);assertEquals(200f,left+w/2f,.001f)}
+    }
     @Test fun centeredMorphUsesMeasuredHostWidth(){
         assertEquals(86f,NexoraPolicy.centeredDrawOffset(124f,152f,324f,200f),.001f)
         assertEquals(0f,NexoraPolicy.centeredDrawOffset(124f,152f,152f,200f),.001f)
