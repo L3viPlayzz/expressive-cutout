@@ -337,7 +337,7 @@ class NexoraActivity : Activity() {
                         prefs.edit().putInt("island_width",100).putInt("island_height_v2",28).putInt("island_x",0).putInt("island_y_v2",0)
                             .putBoolean("focus_mode",false).putBoolean("haptics",true).putBoolean("reduce_motion",false)
                             .putBoolean("music",true).putBoolean("hide_in_player",true).putBoolean("timers",true).putBoolean("events",true)
-                            .putBoolean("event_energy",true).putBoolean("charge_live",false).putBoolean("event_connect",true).putBoolean("event_unlock",true).putBoolean("lock_wake",false).putBoolean("event_system",false).putBoolean("hide_in_dialer",true)
+                            .putBoolean("event_energy",true).putBoolean("charge_live",false).putBoolean("event_connect",true).putBoolean("event_unlock",false).putBoolean("lock_wake",false).putBoolean("event_system",false).putBoolean("hide_in_dialer",true)
                             .putBoolean("notifications",true).putBoolean("silent_notifications",false).putBoolean("message_text",true).putBoolean("queue_events",false).putBoolean("live_progress",true).putBoolean("inbox",true).putBoolean("notch_inbox",true).putBoolean("swipe_switch",true).putBoolean("swipe_close",true).putBoolean("swipe_shade",false).apply()
                         calibrating=true;calibrationMode=1;drawCalibration()
                     }.show()
@@ -370,13 +370,14 @@ class NexoraActivity : Activity() {
                 button("Run full benchmark","54 synthetic events • full motion and rapid stress • scored report"){runBenchmark()}
                 benchmarkResult?.let{result->add(label(result,14f,white));button("Copy report","Copy measured benchmark results"){val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXORA benchmark",result))}}
                 heading("SIGNATURE MOTION")
-                button("Notification Morph","Local sample"){requestIsland("demo_message")}
-                button("Charging • normal","Two orbital pulses • 84% sample"){requestIsland("demo_charge")}
-                button("Charging • fast","Three orbital pulses • simulated"){requestIsland("demo_fast")}
+                button("Notification Morph","Silk Reveal • local sample"){requestIsland("demo_message")}
+                button("Silent mode","Bell to muted bell • local sample"){requestIsland("demo_silent")}
+                button("Charging • normal","Energy Horizon • two waves"){requestIsland("demo_charge")}
+                button("Charging • fast","Energy Horizon • three waves"){requestIsland("demo_fast")}
                 toggle("Fast charging preview","DEV only • display at least Fast while charging; not measured adapter power","dev_fast_preview",false)
                 button("Music • Atmosphere","Simulated music player"){requestIsland("demo_music")}
-                button("Charging • superfast","Four orbital pulses • simulated, no charger needed"){requestIsland("demo_super")}
-                button("Charging • slow","One soft orbital pulse • simulated"){requestIsland("demo_slow")}
+                button("Charging • superfast","Energy Horizon • four waves, simulated"){requestIsland("demo_super")}
+                button("Charging • slow","Energy Horizon • one wave, simulated"){requestIsland("demo_slow")}
                 button("Wi-Fi connection","Sample network: NEXORA Lab"){requestIsland("demo_wifi")}
                 button("Bluetooth connection","Sample accessory: NEXORA Buds"){requestIsland("demo_bluetooth")}
                 button("Wake Signature","Sample locked capsule"){requestIsland("demo_lock")}
@@ -433,8 +434,8 @@ class NexoraActivity : Activity() {
                 toggle("Charging & battery","Power connected, full and low battery","event_energy")
                 toggle("Live charging","Keep the real battery level compact while plugged in","charge_live",false)
                 toggle("Connectivity","Wi-Fi, Bluetooth, VPN, headphones and hotspot","event_connect")
-                toggle("Unlock Signature","Confirmed device unlock, not biometric scanning","event_unlock")
-                toggle("Wake island","Show the compact lock while the lock screen is awake, never on AOD","lock_wake")
+                toggle("Unlock Signature","Optional • confirmed device unlock, not biometric scanning","event_unlock",false)
+                toggle("Wake island","Show the compact lock while the lock screen is awake, never on AOD","lock_wake",false)
                 toggle("Other system events","USB, debugging and ringer mode","event_system")
                 heading("CALLS")
                 toggle("Hide active call in dialer","Keep the full phone app unobstructed; incoming calls still get priority","hide_in_dialer")

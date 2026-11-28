@@ -253,7 +253,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private fun confirmedUnlock(){
         if(!displayAwake() || keyguard.isDeviceLocked)return
         hadLockedScreen=false
-        if(!enabled("enabled") || !enabled("events") || !enabled("event_unlock") || ringing())return
+        if(!enabled("enabled") || !enabled("events") || !enabled("event_unlock",false) || ringing())return
         val now=SystemClock.uptimeMillis()
         if(now-lastUnlockAt<1300L)return
         lastUnlockAt=now
@@ -385,6 +385,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 }
                 if(request=="demo_music"){show(Card("music","Midnight Drive","NEXORA • Preview",VIOLET,progress=.60f,demoId=++demoSerial));return@collect}
                 if(request=="demo_lock"){show(Card("lock","Locked","Animation preview",VIOLET,demoId=++demoSerial));return@collect}
+                if(request=="demo_silent"){show(Card("system","Silent mode","Ringtone muted",VIOLET,eventType="RINGER_SILENT",demoId=++demoSerial));return@collect}
                 if(request=="demo_message") {
                     show(Card("message","NEXORA preview","Your notification animation",BLUE,appIcon=appIcon(service.packageName),demoId=++demoSerial))
                     return@collect
@@ -462,7 +463,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept(card.demoId)
         inboxOpen=false;flash=card
         val transientSignature=signatureOnly(card)
-        autoCollapseAt=now+if(card.kind=="unlock")1800L else expandedMs()
+        autoCollapseAt=now+if(card.kind=="unlock")2400L else if(card.kind=="connect" || card.kind=="system")maxOf(2600L,expandedMs()) else expandedMs()
         flashUntil=autoCollapseAt+if(transientSignature)0L else compactMs()
         autoFocus=card.kind
         selection=0
@@ -495,7 +496,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(it.kind in setOf("message","progress") && !enabled("message_text")) result.add(it.copy(title=it.packageName?.let{pkg->runCatching{service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(pkg,0)).toString()}.getOrNull()} ?: "Notification",detail="",actions=emptyList())) else if(locked && it.kind=="connect")result.add(it.copy(detail="",badge=null)) else result.add(chargingCard(it))
         }
         if (locked) {
-            if(enabled("lock_wake") && enabled("events") && enabled("event_unlock") && keyguard.isDeviceLocked && result.none{it.kind=="lock" || it.kind=="unlock"} && !ringing())result.add(Card("lock","Locked","Unlock your device",VIOLET))
+            if(enabled("lock_wake",false) && enabled("events") && keyguard.isDeviceLocked && result.none{it.kind=="lock" || it.kind=="unlock"} && !ringing())result.add(Card("lock","Locked","Unlock your device",VIOLET))
             OnCallBus.state.value?.let { result.add(Card("call",if(it.ongoing)"On call" else "Incoming call",if(it.ongoing)"Call in progress" else "Unlock to view",GREEN)) }
             return result
         }
@@ -857,6 +858,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private val currentMeasure=PathMeasure()
         private val currentSegment=Path()
         private val cameraMask=Path()
+        private val horizonGradient=LinearGradient(0f,0f,1f,0f,intArrayOf(0x0038B58D,0x405DF0C6,0xFF67F5CA.toInt(),0xFFE5FFF7.toInt(),0x0067F5CA),floatArrayOf(0f,.40f,.53f,.65f,1f),Shader.TileMode.CLAMP)
+        private val horizonBolt=LinearGradient(0f,1f,1f,0f,0xFF269C7D.toInt(),0xFFE5FFF7.toInt(),Shader.TileMode.CLAMP)
+        private val wifiSilk=LinearGradient(-12f,0f,12f,0f,intArrayOf(0xFF458AC8.toInt(),0xFFE5FAFF.toInt(),0xFF87D6FF.toInt()),null,Shader.TileMode.CLAMP)
+        private val silkReveal=LinearGradient(0f,0f,1f,0f,intArrayOf(0x00B79FFF,0x40B79FFF,0x00B79FFF),null,Shader.TileMode.CLAMP)
+        private val handset=Path().apply { moveTo(-7f,-9f);quadTo(-10f,-9f,-10f,-6f);cubicTo(-9f,2f,-2f,9f,6f,10f);quadTo(9f,10f,9f,7f);lineTo(9f,4f);quadTo(9f,3f,7f,3f);lineTo(3f,1f);lineTo(0f,4f);quadTo(-4f,2f,-6f,-2f);lineTo(-3f,-5f);lineTo(-5f,-9f);close() }
         private val chargeSweep=LinearGradient(0f,0f,1f,0f,intArrayOf(0x00FFFFFF,0x8FFFFFFF.toInt(),0x00FFFFFF),null,Shader.TileMode.CLAMP)
         private val chargeGradient = LinearGradient(0f,0f,1f,0f,intArrayOf(0xFF239A70.toInt(),0xFF59EBA4.toInt(),0xFFB4FFE0.toInt()),null,Shader.TileMode.CLAMP)
         private val normalTypeface = Typeface.create("sans-serif", Typeface.NORMAL)
@@ -1089,9 +1095,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         // A single glyph travels and scales with the capsule. Every coordinate is in local
         // drawing space and the outer silhouette is clipped before entering this renderer.
+        private fun horizonDuration()=PeakMotion.horizonSeconds(card.chargeRate)
+        private fun horizonTier()=PeakMotion.tier(card.chargeRate)
+        private fun horizonAge(age:Float)=if(reducedMotion)3f else min(age,rateAge())
         private fun signatureLayout(canvas:Canvas,w:Float,h:Float,e:Float,rawAge:Float){
             val reduced=reducedMotion
-            val age=if(reduced)2f else rawAge
+            val age=if(reduced)3f else rawAge
             val t=NexoraPolicy.smoothstep(e)
             val compactRoom=(cameraX-cameraRadius-dp(6f)).coerceAtLeast(0f)
             val compactX=compactRoom*.50f+dp(3f)
@@ -1109,55 +1118,39 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 if(visibility<.999f)canvas.saveLayerAlpha(0f,0f,w,h,(visibility*255).toInt()) else canvas.save()
                 canvas.translate(gx,gy)
                 canvas.scale(diameter/48f,diameter/48f)
-                // An orbit resolves into a complete ring; no glow or particles outside the pill.
-                val orbit=if(isEnergy)NexoraPolicy.phase(age,.04f,.80f) else if(unlocked)success else NexoraPolicy.phase(age,0f,.75f)
-                color(tone,if(isEnergy)45 else 65);paint.style=Paint.Style.STROKE;paint.strokeWidth=2.1f;paint.strokeCap=Paint.Cap.ROUND
-                if(!unlocked)canvas.drawCircle(0f,0f,21f,paint)
                 if(isEnergy){
-                    val level=card.progress
-                    val amount=if(level!=null)level.coerceIn(0f,1f)*orbit else orbit
-                    // A contained emerald current. One travelling accent follows
-                    // the progress ring, then dissipates. The battery arc stays truthful.
-                    color(tone,230);paint.style=Paint.Style.STROKE;paint.strokeWidth=2.4f
-                    canvas.drawArc(-21f,-21f,21f,21f,-90f,360f*amount,false,paint)
-                    // Converging energy beads: count and travel time distinguish charging tiers.
-                    val confirmedAge=rateAge()
-                    val energyAge=if(confirmedAge<1.2f)confirmedAge else age
-                    if(!reduced && card.accent==GREEN && energyAge<1.3f){
-                        val count=when(card.chargeRate){ChargeRate.SUPERFAST->12;ChargeRate.FAST->8;ChargeRate.NORMAL->5;else->3}
-                        val duration=when(card.chargeRate){ChargeRate.SUPERFAST->.46f;ChargeRate.FAST->.61f;ChargeRate.NORMAL->.76f;else->.96f}
-                        for(i in 0 until count){
-                            val u=(energyAge-(i%3)*.10f)/duration
-                            if(u<=0f || u>=1f)continue
-                            val q=NexoraPolicy.smoothstep(u)
-                            val fade=NexoraPolicy.pulse(u,0f,1f)
-                            val theta=i*2f*PI.toFloat()/count+.65f*q
-                            val r=23f-18f*q
-                            val tail=r+4f*(1f-q)
-                            color(GREEN,(105*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1.5f;paint.strokeCap=Paint.Cap.ROUND
-                            canvas.drawLine(tail*cos(theta),tail*sin(theta),r*cos(theta),r*sin(theta),paint)
-                            color(blend(GREEN,Color.WHITE,.65f),(235*fade).toInt())
-                            canvas.drawCircle(r*cos(theta),r*sin(theta),1.2f+1.1f*fade,paint)
-                        }
+                    val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
+                    val fill=NexoraPolicy.phase(p,.25f,.78f)
+                    effectPath.reset();effectPath.moveTo(3f,-18f);effectPath.lineTo(-12f,2f);effectPath.lineTo(-1f,2f);effectPath.lineTo(-5f,18f);effectPath.lineTo(13f,-5f);effectPath.lineTo(3f,-5f);effectPath.close()
+                    color(blend(Color.BLACK,tone,.25f));canvas.drawPath(effectPath,paint)
+                    canvas.save();canvas.clipPath(effectPath)
+                    color(tone);gradientMatrix.setScale(26f,36f);gradientMatrix.postTranslate(-13f,-18f)
+                    if(card.accent==GREEN){horizonBolt.setLocalMatrix(gradientMatrix);paint.shader=horizonBolt}
+                    canvas.drawRect(-14f,18f-36f*fill,14f,18f,paint);paint.shader=null
+                    if(!reduced && card.accent==GREEN){
+                        val sheen=NexoraPolicy.phase(p,.62f,1f);val fade=NexoraPolicy.pulse(p,.62f,1f)
+                        color(Color.WHITE,(160*fade).toInt());canvas.save();canvas.translate(-24f+48f*sheen,0f);canvas.rotate(-29f);canvas.drawRect(-1.5f,-26f,1.5f,26f,paint);canvas.restore()
                     }
-                    val bolt=NexoraPolicy.phase(age,.06f,.48f)
-                    effectPath.reset();effectPath.moveTo(3f,-14f);effectPath.lineTo(-9f,1f);effectPath.lineTo(-1f,1f);effectPath.lineTo(-4f,14f);effectPath.lineTo(10f,-3f);effectPath.lineTo(2f,-3f);effectPath.close()
-                    color(tone);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.9f;paint.strokeJoin=Paint.Join.ROUND
-                    trace(canvas,effectPath,bolt)
-                    color(tone,(255*NexoraPolicy.phase(age,.25f,.58f)).toInt());canvas.drawPath(effectPath,paint)
+                    canvas.restore()
                 } else {
                     // Aperture unlock: corner brackets open into a traced confirmation.
-                    val verify=if(unlocked)NexoraPolicy.phase(age,.30f,.84f) else 0f
+                    val verify=if(unlocked)NexoraPolicy.phase(age,.72f,1.48f) else 0f
                     val intro=if(unlocked)1f-verify else 1f
                     val style=card.eventType
                     if(intro>0f){
                         color(blend(VIOLET,BLUE,.4f),(255*intro).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=2f;paint.strokeCap=Paint.Cap.ROUND
                         if(style=="FINGERPRINT_PREVIEW"){
-                            for(i in 0..3){
-                                val r=4f+i*4f
-                                val p=NexoraPolicy.phase(age,.03f+i*.05f,.28f+i*.06f)
-                                canvas.drawArc(-r,-r,r,r,-205f,245f*p,false,paint)
-                            }
+                            canvas.save();canvas.scale(1.7f,1.7f);canvas.translate(-12f,-12f)
+                            // Actual fingerprint ridge curves, not radar arcs.
+                            val p=NexoraPolicy.phase(age,.03f,.74f)
+                            securityPath.reset();securityPath.moveTo(12f,11f);securityPath.cubicTo(12f,15f,11f,18f,10f,21f);trace(canvas,securityPath,p)
+                            securityPath.reset();securityPath.moveTo(9f,10f);securityPath.cubicTo(9f,6f,15f,6f,15f,10f);securityPath.cubicTo(15f,15f,14f,19f,13f,22f);trace(canvas,securityPath,p)
+                            securityPath.reset();securityPath.moveTo(6f,10f);securityPath.cubicTo(6f,2f,18f,2f,18f,10f);securityPath.cubicTo(18f,15f,18f,18f,16.5f,21f);trace(canvas,securityPath,p)
+                            securityPath.reset();securityPath.moveTo(3f,11f);securityPath.cubicTo(3f,-1f,21f,-1f,21f,11f);securityPath.cubicTo(21f,14f,21f,16f,20f,19f);trace(canvas,securityPath,p)
+                            securityPath.reset();securityPath.moveTo(6f,13f);securityPath.quadTo(6f,17f,4.7f,19f);trace(canvas,securityPath,p)
+                            securityPath.reset();securityPath.moveTo(9f,13f);securityPath.quadTo(9f,17f,7.3f,21f);trace(canvas,securityPath,p)
+                            canvas.restore()
+                            if(!reduced){val scan=NexoraPolicy.phase(age,.10f,.92f);color(0xFFD8FFFF.toInt(),(180*NexoraPolicy.pulse(age,.10f,.92f)).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1f;canvas.drawLine(-17f,-17f+34f*scan,17f,-17f+34f*scan,paint)}
                         }else if(style=="FACE_PREVIEW" || unlocked){
                             val open=if(unlocked)NexoraPolicy.phase(age,.05f,.46f)else 0f
                             val r=12f+6f*open
@@ -1193,24 +1186,36 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 }
                 paint.style=Paint.Style.FILL;canvas.restore()
             }
-            // A small current moves through the free space below the camera.
-            if(isEnergy && !reduced && card.accent==GREEN && age<1.12f && w>dp(100f)){
-                val end=when(card.chargeRate){ChargeRate.SUPERFAST->.62f;ChargeRate.FAST->.80f;ChargeRate.SLOW->1.12f;else->1.03f}
-                val q=NexoraPolicy.phase(age,.12f,end)
-                val intensity=NexoraPolicy.pulse(age,.10f,end+.06f)
-                val l=dp(12f);val r=w-dp(12f)
-                val yy=NexoraPolicy.lerp(topHeight-dp(3.2f),topHeight+dp(63f),t)
-                if(yy<h-dp(3f) && r>l){
-                    currentPath.reset();currentPath.moveTo(l,yy)
-                    currentPath.cubicTo(w*.27f,yy,w*.36f,yy-dp(1.6f),w*.5f,yy)
-                    currentPath.cubicTo(w*.64f,yy+dp(1.6f),w*.73f,yy,r,yy)
-                    currentMeasure.setPath(currentPath,false)
-                    val length=currentMeasure.length
-                    val head=length*q
-                    currentSegment.reset()
-                    currentMeasure.getSegment(max(0f,head-dp(26f)),head,currentSegment,true)
-                    color(GREEN,(150*intensity).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.2f);paint.strokeCap=Paint.Cap.ROUND
-                    canvas.drawPath(currentSegment,paint);paint.style=Paint.Style.FILL
+            // Energy Horizon: one to four soft wavefronts travel right to left, beneath the text.
+            if(isEnergy && !reduced && card.accent==GREEN && e>.10f){
+                val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
+                val tier=horizonTier()
+                val yy=topHeight+dp(59f)
+                if(yy<h-dp(6f)){
+                    for(j in 0..tier){
+                        val u=NexoraPolicy.phase(p,j*.08f,.76f+j*.08f)
+                        val fade=NexoraPolicy.pulse(p,j*.08f,.76f+j*.08f)*e
+                        if(fade<=0f)continue
+                        val head=NexoraPolicy.lerp(w-dp(16f),gx,u)
+                        val tail=dp(55f+18f*tier)
+                        val amp=dp(3f+tier*1.6f)
+                        val base=yy+dp((j-tier/2f)*3.2f)
+                        currentPath.reset()
+                        for(k in 0..32){
+                            val z=k/32f;val xx=head-tail+2f*tail*z
+                            val y1=base+sin(z*2f*PI.toFloat()+j*.8f)*amp*sin(z*PI.toFloat())
+                            if(k==0)currentPath.moveTo(xx,y1)else currentPath.lineTo(xx,y1)
+                        }
+                        for(k in 32 downTo 0){
+                            val z=k/32f;val xx=head-tail+2f*tail*z
+                            val y1=base+sin(z*2f*PI.toFloat()+j*.8f)*amp*sin(z*PI.toFloat())+dp(2f+tier*.65f)*sin(z*PI.toFloat())
+                            currentPath.lineTo(xx,y1)
+                        }
+                        currentPath.close()
+                        color(Color.WHITE,(255*fade*(.55f+tier*.12f)).toInt())
+                        gradientMatrix.setScale(2f*tail,1f);gradientMatrix.postTranslate(head-tail,0f);horizonGradient.setLocalMatrix(gradientMatrix);paint.shader=horizonGradient
+                        canvas.drawPath(currentPath,paint);paint.shader=null
+                    }
                 }
             }
             val labelFade=(1f-NexoraPolicy.phase(e,.08f,.48f))*visibility
@@ -1238,19 +1243,20 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(isEnergy && card.progress!=null){
                 val level=card.progress ?: 0f
                 val l=dp(22f);val r=w-l;val by=y+dp(71f);val bh=dp(7f)
-                val fill=l+(r-l)*level.coerceIn(0f,1f)*NexoraPolicy.phase(age,.15f,.95f)
+                val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
+                val fill=l+(r-l)*level.coerceIn(0f,1f)*NexoraPolicy.phase(p,.18f,.90f)
                 if(r>l){
                     color(0xFF1B2924.toInt());canvas.drawRoundRect(l,by,r,by+bh,bh/2,bh/2,paint)
                     if(fill>l){
                         color(Color.WHITE);gradientMatrix.reset();gradientMatrix.setScale(r-l,bh);gradientMatrix.postTranslate(l,by);chargeGradient.setLocalMatrix(gradientMatrix);paint.shader=chargeGradient
                         canvas.drawRoundRect(l,by,fill,by+bh,bh/2,bh/2,paint);paint.shader=null
-                        if(!reduced && age<1.25f && fill-l>dp(8f)){
+                        if(!reduced && p<1f && fill-l>dp(8f)){
                             canvas.save()
                             rect.set(l,by,fill,by+bh);path.reset();path.addRoundRect(rect,bh/2,bh/2,Path.Direction.CW);canvas.clipPath(path)
                             val sweepWidth=dp(34f)
-                            val travel=NexoraPolicy.phase(age,.22f,1.15f)
+                            val travel=NexoraPolicy.phase(p,.58f,1f)
                             val start=l-sweepWidth+(fill-l+sweepWidth)*travel
-                            color(Color.WHITE,(255*(1f-NexoraPolicy.phase(age,1.05f,1.25f))).toInt())
+                            color(Color.WHITE,(255*NexoraPolicy.pulse(p,.58f,1f)).toInt())
                             gradientMatrix.reset();gradientMatrix.setScale(sweepWidth,bh);gradientMatrix.postTranslate(start,by)
                             chargeSweep.setLocalMatrix(gradientMatrix);paint.shader=chargeSweep
                             canvas.drawRect(start,by,start+sweepWidth,by+bh,paint);paint.shader=null
@@ -1267,7 +1273,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             canvas.restore()
         }
         private fun connectionGlyph(canvas:Canvas,rawAge:Float){
-            val age=if(reducedMotion)2f else rawAge
+            val age=if(reducedMotion)3f else rawAge
             val kind=card.eventType.orEmpty()
             val t=NexoraPolicy.phase(age,.04f,.72f)
             val disconnect=kind.contains("DISCONNECTED") || kind.endsWith("DISABLED")
@@ -1278,20 +1284,25 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     effectPath.reset();effectPath.moveTo(0f,-6f);effectPath.lineTo(0f,0f);effectPath.lineTo(5f,3f);trace(canvas,effectPath,NexoraPolicy.phase(age,.22f,.8f))
                 }
                 kind.contains("BLUETOOTH") -> {
-                    val f=NexoraPolicy.phase(age,.05f,.65f)
+                    val u=NexoraPolicy.phase(age,0f,1.10f)
+                    val f=NexoraPolicy.phase(age,.45f,1.42f)
+                    val d=12f*(1f-u)+2f
+                    if(!reducedMotion && !disconnect && f<1f){
+                        for(side in -1..1 step 2){
+                            color(blend(BLUE,Color.WHITE,.35f),(220*(1f-f)).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1.6f
+                            effectPath.reset();effectPath.moveTo(side*d,-5f*side);effectPath.cubicTo(side*d*.8f,-9f*side,side*d*.3f,9f*side,0f,0f);canvas.drawPath(effectPath,paint)
+                            color(0xFFDDF7FF.toInt(),(230*(1f-f)).toInt());canvas.drawCircle(side*d,-5f*side,1.3f,paint)
+                        }
+                    }
                     effectPath.reset();effectPath.moveTo(0f,-11f);effectPath.lineTo(6f,-5f);effectPath.lineTo(-6f,6f);effectPath.lineTo(0f,0f);effectPath.lineTo(-6f,-6f);effectPath.lineTo(6f,5f);effectPath.lineTo(0f,11f);effectPath.lineTo(0f,-11f)
-                    color(card.accent,if(disconnect)130 else 255);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f;trace(canvas,effectPath,f)
-                    if(!reducedMotion && !disconnect){val p=NexoraPolicy.phase(age,.35f,1.05f);val alpha=NexoraPolicy.pulse(age,.35f,1.05f);val d=3f+9f*p;color(BLUE,(210*alpha).toInt());canvas.drawCircle(-d,0f,1.2f,paint);canvas.drawCircle(d,0f,1.2f,paint)}
+                    color(card.accent,65);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f;canvas.drawPath(effectPath,paint)
+                    color(card.accent);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f;trace(canvas,effectPath,f)
+                    if(disconnect){color(RED);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f;canvas.drawLine(-9f,-9f,9f,9f,paint)}
                 }
                 kind.contains("VPN") -> {
-                    val f=if(disconnect)1f-t else t
-                    val distance=5f+4f*(1f-f)
-                    canvas.save();canvas.rotate(if(kind.contains("VPN"))0f else -35f)
-                    color(card.accent,220);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.9f
-                    canvas.drawRoundRect(-distance-2.8f,-5f,-distance+4f,5f,3.5f,3.5f,paint)
-                    canvas.drawRoundRect(distance-4f,-5f,distance+2.8f,5f,3.5f,3.5f,paint)
-                    color(card.accent,(255*f).toInt());paint.strokeWidth=2.1f
-                    canvas.drawLine(-3f,0f,3f,0f,paint);canvas.restore()
+                    color(card.accent);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.7f
+                    effectPath.reset();effectPath.moveTo(0f,-11f);effectPath.lineTo(9f,-7f);effectPath.lineTo(9f,1f);effectPath.quadTo(8f,7f,0f,11f);effectPath.quadTo(-8f,7f,-9f,1f);effectPath.lineTo(-9f,-7f);effectPath.close();trace(canvas,effectPath,NexoraPolicy.phase(age,0f,1.1f))
+                    effectPath.reset();effectPath.moveTo(-4f,0f);effectPath.lineTo(-1f,3f);effectPath.lineTo(5f,-4f);trace(canvas,effectPath,NexoraPolicy.phase(age,.55f,1.45f))
                 }
                 kind.contains("HEADPHONES") -> {
                     val f=NexoraPolicy.phase(age,.08f,.68f)
@@ -1304,19 +1315,31 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 }
                 else -> {
                     for(n in 0..2){
-                        val f=NexoraPolicy.phase(age,.04f+n*.09f,.34f+n*.12f)
                         val r=4f+n*3.1f
-                        color(card.accent,(255*f).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f
-                        canvas.drawArc(-r,5f-r,r,5f+r,270f-52f*f,104f*f,false,paint)
+                        val p=NexoraPolicy.phase(age,n*.19f,1.14f+n*.19f)
+                        val f=if(disconnect)1f-p else p
+                        color(card.accent);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f+.5f*sin(PI.toFloat()*f)
+                        if(!disconnect)paint.shader=wifiSilk
+                        canvas.drawArc(-r,5f-r,r,5f+r,270f-52f*f,104f*f,false,paint);paint.shader=null
+                        if(!disconnect && !reducedMotion){val s=NexoraPolicy.phase(age,.30f+n*.16f,1.55f+n*.16f);val a=(-90f-52f*f+104f*f*s)*PI.toFloat()/180f;color(0xFFE5FAFF.toInt(),(230*NexoraPolicy.pulse(age,.30f+n*.16f,1.55f+n*.16f)).toInt());canvas.drawCircle(r*cos(a),5f+r*sin(a),.8f,paint)}
                     }
                     color(card.accent);canvas.drawCircle(0f,5f,1.5f,paint)
+                    if(disconnect){color(RED);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f;canvas.drawLine(-9f,-9f,9f,9f,paint)}
                 }
             }
-            if(kind.contains("WIFI") && !reducedMotion && !disconnect){
-                val p=NexoraPolicy.phase(age,.10f,1.05f);val alpha=NexoraPolicy.pulse(age,.10f,1.05f);val r=2f+10f*p
-                color(blend(BLUE,Color.WHITE,.55f),(215*alpha).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1.25f
-                canvas.drawArc(-r,5f-r,r,5f+r,218f,104f,false,paint)
-            }
+            paint.style=Paint.Style.FILL
+        }
+        private fun systemGlyph(canvas:Canvas,age:Float){
+            val p=if(reducedMotion)1f else NexoraPolicy.phase(age,.05f,1.35f)
+            val kind=card.eventType.orEmpty()
+            color(card.accent);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.7f;paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND
+            if(kind.startsWith("RINGER")){
+                canvas.save();if(kind=="RINGER_VIBRATE" && !reducedMotion)canvas.translate(sin(age*28f)*1.5f*(1f-p),0f)
+                effectPath.reset();effectPath.moveTo(-9f,6f);effectPath.quadTo(-5f,4f,-5f,-3f);effectPath.cubicTo(-5f,-12f,5f,-12f,5f,-3f);effectPath.quadTo(5f,4f,9f,6f);effectPath.close();canvas.drawPath(effectPath,paint);canvas.drawArc(-3f,7f,3f,11f,0f,180f,false,paint)
+                if(kind=="RINGER_SILENT"){color(Color.BLACK);paint.style=Paint.Style.STROKE;paint.strokeWidth=3.5f;canvas.drawLine(-10f,-10f,-10f+20f*p,-10f+20f*p,paint);color(VIOLET);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f;canvas.drawLine(-10f,-10f,-10f+20f*p,-10f+20f*p,paint)}else{color(card.accent);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.2f;canvas.drawArc(-12f,-12f,12f,12f,-35f,65f*p,false,paint);canvas.drawArc(-12f,-12f,12f,12f,145f,65f*p,false,paint)};canvas.restore()
+            }else if(kind.contains("USB") || kind.contains("ADB") || kind.contains("DEBUGGING")){
+                effectPath.reset();effectPath.moveTo(0f,11f);effectPath.lineTo(0f,-10f);effectPath.lineTo(-3f,-7f);effectPath.moveTo(0f,-10f);effectPath.lineTo(3f,-7f);canvas.drawPath(effectPath,paint);canvas.drawLine(0f,4f,-6f,-1f,paint);canvas.drawLine(-6f,-1f,-6f,-5f,paint);canvas.drawLine(0f,7f,6f,2f,paint);canvas.drawLine(6f,2f,6f,-3f,paint);color(card.accent);canvas.drawCircle(-6f,-5f,1.7f,paint);canvas.drawRoundRect(4f,-5f,8f,-1f,1f,1f,paint)
+            }else{canvas.drawCircle(0f,0f,8f,paint);color(card.accent);canvas.drawCircle(0f,0f,2f,paint)}
             paint.style=Paint.Style.FILL
         }
         private fun activityGlyph(canvas:Canvas,x:Float,y:Float,size:Float,age:Float){
@@ -1335,16 +1358,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
             }
             val r=if(caller)radius*.77f else radius*.85f
             if(!reducedMotion && card.kind=="message"){
-                // Notification arrival: two rounded-square echoes expand from the app badge.
-                for(i in 0..1){
-                    val offset=i*.16f
-                    val p=NexoraPolicy.phase(age,offset,.72f+offset)
-                    val fade=NexoraPolicy.pulse(age,offset,.72f+offset)
-                    if(fade<=0f)continue
-                    val rr=radius*(.54f+.44f*p)
-                    color(blend(card.accent,Color.WHITE,.2f),(180*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=max(dp(.65f),size*.045f)
-                    canvas.drawRoundRect(-rr,-rr,rr,rr,rr*.37f,rr*.37f,paint)
-                }
+                val p=NexoraPolicy.phase(age,.12f,1.25f)
+                val fade=NexoraPolicy.pulse(age,.12f,1.25f)
+                color(blend(card.accent,Color.WHITE,.4f),(140*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=max(dp(.65f),size*.045f)
+                val rr=radius*(.75f+.23f*p);canvas.drawRoundRect(-rr,-rr,rr,rr,rr*.33f,rr*.33f,paint)
             }
             if(photo!=null){
                 rect.set(-r,-r,r,r);path.reset();path.addRoundRect(rect,r,r,Path.Direction.CW)
@@ -1354,13 +1371,15 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 canvas.drawBitmap(photo,albumSource,rect,paint);canvas.restore()
             } else if(icon!=null){
                 icon.setBounds((-r).toInt(),(-r).toInt(),r.toInt(),r.toInt());icon.draw(canvas)
+            } else if(card.kind=="system"){
+                canvas.save();canvas.scale(r/12f,r/12f);systemGlyph(canvas,age);canvas.restore()
             } else if(card.kind=="connect" || card.kind=="timer"){
                 canvas.save();canvas.scale(r/12f,r/12f);connectionGlyph(canvas,age);canvas.restore()
             } else if(caller){
                 canvas.save();canvas.scale(r/10f,r/10f)
-                color(GREEN);paint.style=Paint.Style.STROKE;paint.strokeWidth=2.6f;paint.strokeCap=Paint.Cap.ROUND
-                path.reset();path.moveTo(-6f,-7f);path.cubicTo(-7f,1f,1f,8f,7f,7f);canvas.drawPath(path,paint)
-                color(GREEN);canvas.drawRoundRect(-9f,-9f,-3f,-3f,2f,2f,paint);canvas.drawRoundRect(3f,3f,9f,9f,2f,2f,paint);canvas.restore()
+                if(ringing() && !reducedMotion)canvas.rotate(5f*sin(age*12f))
+                color(0xFF17362A.toInt());canvas.drawCircle(0f,0f,11f,paint)
+                color(GREEN);canvas.scale(.76f,.76f);canvas.drawPath(handset,paint);canvas.restore()
             } else {
                 color(card.accent,50);canvas.drawCircle(0f,0f,r,paint)
                 color(card.accent);canvas.drawCircle(0f,0f,r*.52f,paint)
@@ -1451,7 +1470,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             }
             if(card.kind=="energy" || card.kind=="unlock" || card.kind=="lock") {
                 signatureLayout(canvas,w,h,expansion,age)
-                if((age<1.3f || (card.kind=="energy" && rateAge()<1.2f)) && !reducedMotion)postInvalidateOnAnimation()
+                if((age<2.35f || (card.kind=="energy" && rateAge()<2.35f)) && !reducedMotion)postInvalidateOnAnimation()
                 return
             }
             if (w < dp(82f)) { if(age<1.3f && !reducedMotion) postInvalidateOnAnimation(); return }
@@ -1463,7 +1482,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val maxRight = (w-right-dp(12f)).coerceAtLeast(0f)
             val leftRoom=(cameraX-cameraRadius-dp(6f)).coerceAtLeast(0f)
             val iconX=min(left+dp(8f),dp(3f)+leftRoom/2)
-            val shared=card.kind=="message" || card.kind=="call" || card.kind=="progress" || card.kind=="connect" || card.kind=="timer"
+            val shared=card.kind=="message" || card.kind=="call" || card.kind=="progress" || card.kind=="connect" || card.kind=="timer" || card.kind=="system"
             val move=NexoraPolicy.smoothstep(expansion)
             val small=NexoraPolicy.glyphSize(dp(22f),leftRoom-dp(2f),2f*min(cy,topHeight-cy)-dp(3f))
             val sharedX=NexoraPolicy.lerp(iconX,left+dp(17f),move)
@@ -1540,7 +1559,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val now=SystemClock.elapsedRealtime(); val ms=t.pausedRemainingMs ?: t.endElapsedRealtimeMs?.let { if(t.countsUp) now-it else it-now } ?: 0L
                     val secs=ms.coerceAtLeast(0)/1000;detail=String.format(java.util.Locale.ROOT,"%02d:%02d",secs/60,secs%60)
                 }
-                text(canvas,detail,titleX,y+dp(42f),12f,Color.LTGRAY,w-titleX-left)
+                if(card.kind=="message" && detail.isNotBlank()){
+                    val f=if(reducedMotion)1f else NexoraPolicy.phase(age,.20f,1.45f)
+                    val end=titleX+(w-titleX-left).coerceAtLeast(0f)*f
+                    canvas.save();canvas.clipRect(titleX,y+dp(27f),end,y+dp(49f))
+                    color(0xFF1B1C27.toInt());canvas.drawRoundRect(titleX,y+dp(28f),w-left,y+dp(48f),dp(6f),dp(6f),paint)
+                    if(!reducedMotion && f<1f){color(Color.WHITE,(200*NexoraPolicy.pulse(age,.20f,1.45f)).toInt());gradientMatrix.setScale(dp(48f),1f);gradientMatrix.postTranslate(end-dp(42f),0f);silkReveal.setLocalMatrix(gradientMatrix);paint.shader=silkReveal;canvas.drawRect(end-dp(42f),y+dp(28f),end+dp(6f),y+dp(48f),paint);paint.shader=null}
+                    text(canvas,detail,titleX+dp(6f),y+dp(42f),12f,Color.LTGRAY,w-titleX-left-dp(12f));canvas.restore()
+                }else text(canvas,detail,titleX,y+dp(42f),12f,Color.LTGRAY,w-titleX-left)
                 val progress=card.progress
                 if(progress!=null && card.kind!="energy"){color(Color.DKGRAY);canvas.drawRoundRect(left,y+dp(49f),w-left,y+dp(52f),dp(2f),dp(2f),paint);color(accent);canvas.drawRoundRect(left,y+dp(49f),left+(w-2*left)*progress.coerceIn(0f,1f),y+dp(52f),dp(2f),dp(2f),paint)}
                 val actions=if(card.kind=="call" && !keyguard.isKeyguardLocked) callButtons() else if(card.kind=="message" && enabled("message_text"))card.actions else emptyList()
@@ -1562,7 +1588,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 canvas.restore()
             }
             canvas.restore()
-            if((age<1.3f || (card.kind=="call" && ringing())) && !reducedMotion) postInvalidateOnAnimation()
+            if((age<1.95f || (card.kind=="call" && ringing())) && !reducedMotion) postInvalidateOnAnimation()
             } finally { canvas.restore() }
             } finally { canvas.restore() }
         }
