@@ -372,7 +372,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         scope.launch { NexoraCalibration.requests.collect { request ->
             if(request.startsWith("demo_") && !BuildConfig.NEXORA_DEV)return@collect
             if(!ringing() && !keyguard.isKeyguardLocked && enabled("enabled")) {
-                if(request=="demo_clear"){if(flash?.demoId==null)return@collect;inboxOpen=false;flash=null;pending.removeAll{it.second.demoId!=null};autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
+                if(request=="demo_clear"){pending.removeAll{it.second.demoId!=null};if(flash?.demoId==null)return@collect;inboxOpen=false;flash=null;pending.removeAll{it.second.demoId!=null};autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
                 if(request=="demo_wifi" || request=="demo_bluetooth"){
                     val wifi=request=="demo_wifi"
                     show(Card("connect",if(wifi)"Wi-Fi connected" else "Bluetooth connected",if(wifi)"NEXORA Lab" else "NEXORA Buds",BLUE,eventType=if(wifi)"WIFI_CONNECTED" else "BLUETOOTH_CONNECTED",badge=if(wifi)"NEXORA Lab" else "NEXORA Buds",demoId=++demoSerial));return@collect
@@ -445,7 +445,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(card.key!=null && card.key==flash?.key && card.kind==flash?.kind && (card.kind=="progress" || (card.title==flash?.title && card.detail==flash?.detail))){
             flash=card; render(); return
         }
-        if(inboxOpen && card.kind in setOf("message","progress")){scheduleRender();return}
+        if(inboxOpen && card.demoId==null && card.kind in setOf("message","progress")){scheduleRender();return}
         if(inboxOpen && !ringing()){inboxOpen=false;inboxRows=emptyList();inboxScroll=0f}
         if(ringing() || (card.demoId==null && flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (card.demoId==null && enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
             if(card.key!=null)pending.removeAll{it.second.key==card.key}
@@ -457,7 +457,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         render()
     }
     private fun activate(card:Card, now:Long) {
-        if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept()
+        if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept(card.demoId)
         inboxOpen=false;flash=card
         val transientSignature=signatureOnly(card)
         autoCollapseAt=now+if(card.kind=="unlock")1800L else expandedMs()
@@ -661,7 +661,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         anchorY=(physicalY-topHeight/2f+dp(prefs.getInt("island_y_v2",0).coerceIn(-10,10).toFloat())).roundToInt().coerceIn(minY,maxY)
         val compactWidth=min(screenWidth-dp(12f).toInt(),dp((if(next.kind=="music")136f else if(next.kind=="energy")152f else if(next.kind=="lock" || next.kind=="unlock")144f else 176f)*scale).toInt())
         val width=if(isExpanded)min(screenWidth-dp(12f).toInt(),dp(324f*scale).toInt())else compactWidth
-        val height = topHeight + if (isExpanded) dp(if(next.kind=="inbox")224f else 100f).toInt() else 0
+        val height = topHeight + if (isExpanded) dp(NexoraPolicy.expandedBodyDp(next.kind).toFloat()).toInt() else 0
         centerX = cameraX
         val maxOffset = (compactWidth/2f-cameraRadius-dp(44f)).coerceAtLeast(0f)
         anchorX = cameraX + dp(prefs.getInt("island_x",0).coerceIn(-24,24).toFloat()).coerceIn(-maxOffset,maxOffset).toInt()
@@ -1359,7 +1359,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
             if(w<=0f || h<=0f)return
-            if(BuildConfig.NEXORA_DEV && card.demoId!=null && alpha>.5f && w>dp(100f))NexoraBenchmark.draw(card.kind,card.chargeRate.name,SystemClock.uptimeMillis())
+            if(BuildConfig.NEXORA_DEV && card.demoId!=null && alpha>.5f && w>dp(100f))NexoraBenchmark.draw(card.demoId,card.kind,card.chargeRate.name,SystemClock.uptimeMillis())
             syncDrawOrigin()
             canvas.save()
             canvas.translate(drawX,drawY)

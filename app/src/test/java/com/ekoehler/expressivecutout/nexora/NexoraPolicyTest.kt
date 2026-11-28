@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun activeRendererExpandedBodyIsConsistent(){
+        assertEquals(100,NexoraPolicy.expandedBodyDp("music"))
+        assertEquals(100,NexoraPolicy.expandedBodyDp("energy"))
+        assertEquals(224,NexoraPolicy.expandedBodyDp("inbox"))
+    }
     @Test fun benchmarkScoreIsBounded(){
         assertEquals(30000,NexoraBenchmark.ratioScore(10,10,30000))
         assertEquals(15000,NexoraBenchmark.ratioScore(5,10,30000))

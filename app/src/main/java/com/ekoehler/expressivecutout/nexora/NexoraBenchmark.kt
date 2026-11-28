@@ -12,6 +12,7 @@ internal object NexoraBenchmark {
     private var shown=0
     private var stepShown=false
     private var stepAccepted=false
+    private var acceptedId:Long?=null
     private var expectedKind=""
     private var expectedRate=""
     private var sentAt=0L
@@ -23,12 +24,12 @@ internal object NexoraBenchmark {
     fun start(pss:Int){running=BuildConfig.NEXORA_DEV;expected=0;accepted=0;shown=0;stepShown=false;stepAccepted=false;latencySum=0.0;motionStarts=0;motionEnds=0;basePss=pss;maxPss=pss}
     fun step(request:String,now:Long){
         if(!running)return
-        expected++;stepShown=false;stepAccepted=false;sentAt=now
+        expected++;stepShown=false;stepAccepted=false;acceptedId=null;sentAt=now
         expectedKind=when(request){"demo_slow","demo_charge","demo_fast","demo_super"->"energy";"demo_wifi","demo_bluetooth"->"connect";"demo_unlock"->"unlock";"demo_lock"->"lock";else->"message"}
         expectedRate=when(request){"demo_slow"->"SLOW";"demo_charge"->"NORMAL";"demo_fast"->"FAST";"demo_super"->"SUPERFAST";else->""}
     }
-    fun accept(){if(running && !stepAccepted){accepted++;stepAccepted=true}}
-    fun draw(kind:String,rate:String,now:Long){if(running && stepAccepted && !stepShown && kind==expectedKind && (expectedRate.isEmpty() || rate==expectedRate)){shown++;stepShown=true;latencySum+=(now-sentAt).coerceAtLeast(0L)}}
+    fun accept(id:Long?){if(running && !stepAccepted && id!=null){accepted++;stepAccepted=true;acceptedId=id}}
+    fun draw(id:Long?,kind:String,rate:String,now:Long){if(running && stepAccepted && !stepShown && id!=null && id==acceptedId && kind==expectedKind && (expectedRate.isEmpty() || rate==expectedRate)){shown++;stepShown=true;latencySum+=(now-sentAt).coerceAtLeast(0L)}}
     fun motionStart(){if(running)motionStarts++}
     fun motionEnd(){if(running)motionEnds++}
     fun memory(pss:Int){if(running)maxPss=maxOf(maxPss,pss)}
