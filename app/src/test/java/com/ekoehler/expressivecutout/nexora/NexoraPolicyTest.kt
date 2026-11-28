@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun benchmarkScoreIsBounded(){
+        assertEquals(30000,NexoraBenchmark.ratioScore(10,10,30000))
+        assertEquals(15000,NexoraBenchmark.ratioScore(5,10,30000))
+        assertEquals(0,NexoraBenchmark.ratioScore(0,0,30000))
+        assertEquals(30000,NexoraBenchmark.ratioScore(20,10,30000))
+    }
     @Test fun inboxHitTestingRejectsInvalidRows(){
         assertNull(NexoraPolicy.inboxIndex(-1f,60f,3))
         assertNull(NexoraPolicy.inboxIndex(Float.NaN,60f,3))

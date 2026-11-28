@@ -372,7 +372,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         scope.launch { NexoraCalibration.requests.collect { request ->
             if(request.startsWith("demo_") && !BuildConfig.NEXORA_DEV)return@collect
             if(!ringing() && !keyguard.isKeyguardLocked && enabled("enabled")) {
-                if(request=="demo_clear"){inboxOpen=false;flash=null;pending.clear();autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
+                if(request=="demo_clear"){if(flash?.demoId==null)return@collect;inboxOpen=false;flash=null;pending.removeAll{it.second.demoId!=null};autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
                 if(request=="demo_wifi" || request=="demo_bluetooth"){
                     val wifi=request=="demo_wifi"
                     show(Card("connect",if(wifi)"Wi-Fi connected" else "Bluetooth connected",if(wifi)"NEXORA Lab" else "NEXORA Buds",BLUE,eventType=if(wifi)"WIFI_CONNECTED" else "BLUETOOTH_CONNECTED",badge=if(wifi)"NEXORA Lab" else "NEXORA Buds",demoId=++demoSerial));return@collect
@@ -457,6 +457,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         render()
     }
     private fun activate(card:Card, now:Long) {
+        if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept()
         inboxOpen=false;flash=card
         val transientSignature=signatureOnly(card)
         autoCollapseAt=now+if(card.kind=="unlock")1800L else expandedMs()
@@ -541,6 +542,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val x=(anchorX-w/2).coerceIn(0,(screenWidthPx-w).coerceAtLeast(0))
         val y=anchorY
         if (!dismiss && !leaving && targetWidth==w && targetHeight==h && targetX==x && targetY==y) return
+        if(BuildConfig.NEXORA_DEV)NexoraBenchmark.motionStart()
         if(BuildConfig.NEXORA_DEV)NexoraDiagnostics.boundary(if(dismiss)"dismiss" else if(h>v.visualHeight)"expand" else "collapse")
         v.cancelInput()
         geometry?.cancel()
@@ -584,6 +586,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 override fun onAnimationCancel(animation:android.animation.Animator){cancelled=true}
                 override fun onAnimationEnd(animation:android.animation.Animator){
                     if(cancelled)return
+                    if(BuildConfig.NEXORA_DEV)NexoraBenchmark.motionEnd()
                     geometry=null
                     vx=0f;vy=0f;vw=0f;vh=0f
                     if(dismiss && leaving){remove();syncNotch();return}
@@ -1356,6 +1359,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
             if(w<=0f || h<=0f)return
+            if(BuildConfig.NEXORA_DEV && card.demoId!=null && alpha>.5f && w>dp(100f))NexoraBenchmark.draw(card.kind,card.chargeRate.name,SystemClock.uptimeMillis())
             syncDrawOrigin()
             canvas.save()
             canvas.translate(drawX,drawY)

@@ -37,6 +37,8 @@ internal object NexoraDiagnostics {
         }
         last=now
     }
+    fun intervals()=count
+    fun lateIntervals()=late
     fun summary():String {
         if(count==0)return "Draws: $draws • No continuous intervals sampled"
         return java.lang.String.format(java.util.Locale.ROOT,"Draws: %d • intervals: %d • mean %.2f ms • max %.2f ms • late %d",draws,count,sum/count,worst,late)

@@ -45,6 +45,26 @@ class NexoraActivity : Activity() {
     private var statusJob:kotlinx.coroutines.Job?=null
     private var pageEpoch=0
     private var sequenceJob:kotlinx.coroutines.Job?=null
+    private var benchmarkJob:kotlinx.coroutines.Job?=null
+    private var benchmarkResult:String?=null
+    private fun pssMiB():Int {val m=android.os.Debug.MemoryInfo();android.os.Debug.getMemoryInfo(m);return m.totalPss/1024}
+    private fun stopBenchmark(){benchmarkJob?.cancel();benchmarkJob=null;if(NexoraBenchmark.running){NexoraBenchmark.cancel();NexoraDiagnostics.reset(false);NexoraCalibration.requests.tryEmit("demo_clear")}}
+    private fun runBenchmark(){
+        if(!isDev || NexoraBenchmark.running)return
+        if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false) || prefs.getBoolean("focus_mode",false) || prefs.getBoolean("reduce_motion",false)){Toast.makeText(this,"Enable Island, disable Focus and Reduced motion first",Toast.LENGTH_LONG).show();return}
+        sequenceJob?.cancel();benchmarkResult=null;NexoraDiagnostics.reset(true);NexoraBenchmark.start(pssMiB());drawPage()
+        benchmarkJob=mainScope.launch{
+            try {
+                val events=listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_wifi","demo_bluetooth","demo_unlock","demo_lock","demo_message")
+                // Full dwell, then sustained retargeting. No real device changes.
+                for(event in events){NexoraBenchmark.step(event,android.os.SystemClock.uptimeMillis());requestIsland(event);delay(6800);NexoraBenchmark.memory(pssMiB())}
+                repeat(5){for(event in events){NexoraBenchmark.step(event,android.os.SystemClock.uptimeMillis());requestIsland(event);delay(450)};NexoraBenchmark.memory(pssMiB())}
+                delay(7000)
+                benchmarkResult=NexoraBenchmark.report(NexoraDiagnostics.intervals(),NexoraDiagnostics.lateIntervals())
+                NexoraBenchmark.cancel();NexoraDiagnostics.reset(false);requestIsland("demo_clear");if(page=="lab")drawPage()
+            } finally {if(NexoraBenchmark.running){NexoraBenchmark.cancel();NexoraDiagnostics.reset(false);NexoraCalibration.requests.tryEmit("demo_clear")}}
+        }
+    }
     private val isDev=BuildConfig.NEXORA_DEV
     private val mainScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.Main.immediate)
     private fun dp(v:Int) = (v*resources.displayMetrics.density).toInt()
@@ -77,10 +97,12 @@ class NexoraActivity : Activity() {
     override fun onPause(){
         NexoraCalibration.mode.value=0
         sequenceJob?.cancel()
+        stopBenchmark()
         super.onPause()
     }
     override fun onDestroy(){
         NexoraCalibration.mode.value=0
+        stopBenchmark()
         grantAfterConsent=false
         statusJob?.cancel()
         mainScope.cancel()
@@ -89,6 +111,7 @@ class NexoraActivity : Activity() {
     @Deprecated("Use system back navigation")
     override fun onBackPressed(){
         sequenceJob?.cancel()
+        stopBenchmark()
         if(calibrating) exitCalibration() else if(page!="home"){page="home";drawPage()} else super.onBackPressed()
     }
     private fun label(value:String,size:Float=14f,color:Int=white,bold:Boolean=false)=TextView(this).apply{
@@ -184,7 +207,7 @@ class NexoraActivity : Activity() {
         }
         button("Done","Close preview and return to invisible standby when idle"){exitCalibration()}
     }
-    private fun go(target:String){sequenceJob?.cancel();page=if(target=="lab" && !isDev)"home" else target;drawPage()}
+    private fun go(target:String){sequenceJob?.cancel();stopBenchmark();page=if(target=="lab" && !isDev)"home" else target;drawPage()}
     private fun pageFrame(title:String,subtitle:String){
         pageEpoch++
         val scroll=ScrollView(this).apply{setBackgroundColor(Color.BLACK);isFillViewport=true;clipToPadding=false}
@@ -338,6 +361,14 @@ class NexoraActivity : Activity() {
                 if(!isDev){go("home");return}
                 pageFrame("Motion Lab","DEV ONLY • Local previews, no real calls or connection changes.")
                 add(label("Use only one NEXORA overlay at a time. Disable the consumer accessibility service while testing this edition.",13f,muted),14)
+                heading("NEXORA BENCHMARK")
+                if(NexoraBenchmark.running){
+                    add(label("Benchmark running • keep this screen open. No real notifications or connections are changed.",14f,muted))
+                    button("Stop benchmark","Cancel without generating a score"){stopBenchmark();drawPage()}
+                    return
+                }
+                button("Run full benchmark","54 synthetic events • full motion and rapid stress • scored report"){runBenchmark()}
+                benchmarkResult?.let{result->add(label(result,14f,white));button("Copy report","Copy measured benchmark results"){val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXORA benchmark",result))}}
                 heading("SIGNATURE MOTION")
                 button("Notification Morph","Local sample"){requestIsland("demo_message")}
                 button("Charging • normal","Two orbital pulses • 84% sample"){requestIsland("demo_charge")}
