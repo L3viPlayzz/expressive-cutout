@@ -423,7 +423,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         render()
     }
     private fun openLive(kind: String) {
-        if((ringing() || inboxOpen) && kind!="call"){scheduleRender();return}
+        if(ringing() && kind!="call"){scheduleRender();return}
         inboxOpen=false;flash=null; flashUntil=0L
         autoFocus=kind
         browsing=false
@@ -441,7 +441,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(card.key!=null && card.key==flash?.key && card.kind==flash?.kind){
             flash=card; render(); return
         }
-        if(ringing() || inboxOpen || (card.demoId==null && flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (card.demoId==null && enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
+        if(inboxOpen && card.kind in setOf("message","progress")){scheduleRender();return}
+        if(inboxOpen && !ringing()){inboxOpen=false;inboxRows=emptyList();inboxScroll=0f}
+        if(ringing() || (card.demoId==null && flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (card.demoId==null && enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
             if(card.key!=null)pending.removeAll{it.second.key==card.key}
             if(pending.size>=8)pending.removeFirst()
             pending.addLast(now to card)
@@ -515,7 +517,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     // WindowManager gets one resize before the transition and one when it settles.
     private fun layout(v: IslandView, x: Int, y: Int, w: Int, h: Int, passive:Boolean=keyguard.isKeyguardLocked) {
         val lp = params ?: return
-        val flags=if(passive)lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        val touchFlags=if(passive)lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        val flags=if(inboxOpen)touchFlags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH else touchFlags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
         if(lp.x!=x || lp.y!=y || lp.width!=w || lp.height!=h || lp.flags!=flags) {
             lp.x=x; lp.y=y; lp.width=w; lp.height=h;lp.flags=flags
             runCatching { wm.updateViewLayout(v,lp) }
@@ -566,8 +569,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 val px=if(closing)NexoraPolicy.motionPosition(t,0f)else NexoraPolicy.motionPosition(t,horizontal)
                 val py=if(closing)px else NexoraPolicy.motionPosition(t,sy)
                 val ph=if(closing)px else NexoraPolicy.motionPosition(t,sh)
-                vx=dx*NexoraPolicy.motionVelocity(t,horizontal)/ms;vy=dy*NexoraPolicy.motionVelocity(t,sy)/ms
-                vw=dw*NexoraPolicy.motionVelocity(t,horizontal)/ms;vh=dh*NexoraPolicy.motionVelocity(t,sh)/ms
+                vx=dx*NexoraPolicy.motionVelocity(t,if(closing)0f else horizontal)/ms;vy=dy*NexoraPolicy.motionVelocity(t,if(closing)0f else sy)/ms
+                vw=dw*NexoraPolicy.motionVelocity(t,if(closing)0f else horizontal)/ms;vh=dh*NexoraPolicy.motionVelocity(t,if(closing)0f else sh)/ms
                 place(v,fromX+dx*px,fromY+dy*py,fromW+dw*px,fromH+dh*ph)
                 v.alpha=if(dismiss)startAlpha*(1f-NexoraPolicy.smoothstep(t)) else NexoraPolicy.lerp(startAlpha,1f,NexoraPolicy.smoothstep(t))
             }
@@ -855,6 +858,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         private var cachedPhoto:android.graphics.Bitmap?=null
         fun updateAssets(){val next=if(preview)null else NowPlayingBus.state.value?.albumArt?.asAndroidBitmap();if(next!==cachedAlbum){cachedAlbum=next;refreshAlbumTint(next)};cachedPhoto=if(keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()}
+        private val actualOrigin=IntArray(2)
+        private fun syncDrawOrigin(){getLocationOnScreen(actualOrigin);drawX=visualX-actualOrigin[0];drawY=visualY-actualOrigin[1]}
+        override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int){super.onSizeChanged(w,h,oldw,oldh);invalidate()}
         private var downX = 0f; private var downY = 0f
         private var downCard:String?=null
         private var downExpanded=false
@@ -1345,6 +1351,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
             if(w<=0f || h<=0f)return
+            syncDrawOrigin()
             canvas.save()
             canvas.translate(drawX,drawY)
             try {
@@ -1490,10 +1497,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
             } finally { canvas.restore() }
         }
         override fun onTouchEvent(event: MotionEvent): Boolean {
+            if(event.actionMasked==MotionEvent.ACTION_OUTSIDE){if(inboxOpen)closeInbox();return true}
             if(preview)return true
             if(geometry?.isRunning==true || leaving){cancelInput();return true}
             if(keyguard.isKeyguardLocked || !displayAwake())return false
-            val localX=event.x-drawX;val localY=event.y-drawY
+            val localX=event.rawX-visualX;val localY=event.rawY-visualY
             if(event.actionMasked==MotionEvent.ACTION_DOWN){
                 val pad=dp(6f)
                 touchActive=false
