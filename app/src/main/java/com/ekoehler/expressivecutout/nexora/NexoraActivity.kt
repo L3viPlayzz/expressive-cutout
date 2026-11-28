@@ -373,6 +373,7 @@ class NexoraActivity : Activity() {
                 button("Notification Morph","Local sample"){requestIsland("demo_message")}
                 button("Charging • normal","Two orbital pulses • 84% sample"){requestIsland("demo_charge")}
                 button("Charging • fast","Three orbital pulses • simulated"){requestIsland("demo_fast")}
+                toggle("Fast charging preview","DEV only • display at least Fast while charging; not measured adapter power","dev_fast_preview",false)
                 button("Music • Atmosphere","Simulated music player"){requestIsland("demo_music")}
                 button("Charging • superfast","Four orbital pulses • simulated, no charger needed"){requestIsland("demo_super")}
                 button("Charging • slow","One soft orbital pulse • simulated"){requestIsland("demo_slow")}
