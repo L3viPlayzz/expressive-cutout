@@ -173,15 +173,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var plugType=0
     private var chargeRate=ChargeRate.UNKNOWN
     private var measuredWatts:Float?=null
+    private val chargeSamples=ArrayDeque<Float>(3)
+    /** Sample only while a transient charging card or an expanded live card is selected. */
+    private fun chargeVisible()=current?.eventType=="CHARGING_STARTED" && current?.demoId==null && (expanded || flash?.eventType=="CHARGING_STARTED")
     private var chargeJob:Job?=null
     private var chargeSession=0
     private val batteryManager=service.getSystemService(android.os.BatteryManager::class.java)
     private fun updateChargeRate(){
         if(chargeJob?.isActive==true)return
-        if(!plugged || batteryStatus!=android.os.BatteryManager.BATTERY_STATUS_CHARGING || !displayAwake() || !expanded || current?.eventType!="CHARGING_STARTED" || current?.demoId!=null)return
+        if(!plugged || batteryStatus!=android.os.BatteryManager.BATTERY_STATUS_CHARGING || !displayAwake() || !chargeVisible() || current?.demoId!=null)return
         val session=chargeSession
         chargeJob=scope.launch {
-            while(isActive && plugged && chargeSession==session && displayAwake() && expanded && current?.eventType=="CHARGING_STARTED" && current?.demoId==null){
+            while(isActive && plugged && chargeSession==session && displayAwake() && chargeVisible()){
                 val voltage=batteryVoltage
                 val sample=withContext(Dispatchers.IO){
                     runCatching{
@@ -191,8 +194,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         ChargeRate.watts(current,voltage)
                     }.getOrNull()
                 }
-                if(!isActive || chargeSession!=session || !expanded || current?.eventType!="CHARGING_STARTED")break
-                measuredWatts=sample;scheduleRender();delay(400L)
+                if(!isActive || chargeSession!=session || !chargeVisible())break
+                measuredWatts=sample
+                if(sample==null)chargeSamples.clear() else {
+                    if(chargeSamples.size>=3)chargeSamples.removeFirst()
+                    chargeSamples.addLast(sample)
+                }
+                chargeRate=ChargeRate.classify(chargeSamples.toList(),batteryLevel)
+                scheduleRender();delay(400L)
             }
         }
     }
@@ -201,7 +210,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val pct=batteryLevel.takeIf{it>=0} ?: base.progress?.let{(it*100).roundToInt()}
         val full=batteryStatus==android.os.BatteryManager.BATTERY_STATUS_FULL
         val paused=batteryStatus==android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING
-        val title=when{full->"Fully charged";paused->"Charging paused";else->"Charging"}
+        val title=when{full->"Fully charged";paused->"Charging paused";else->chargeRate.title}
         val subtitle=buildString{
             if(pct!=null)append("$pct%")
             if(!full && !paused){
@@ -209,7 +218,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 append(measuredWatts?.let{String.format(java.util.Locale.ROOT,"≈ %.1f W",it)} ?: tr("Measuring…"))
             }
         }
-        return base.copy(title=title,detail=subtitle,progress=pct?.div(100f),chargeRate=ChargeRate.UNKNOWN,badge=pct?.let{"$it%"})
+        return base.copy(title=title,detail=subtitle,progress=pct?.div(100f),chargeRate=if(full || paused)ChargeRate.UNKNOWN else chargeRate,badge=pct?.let{"$it%"})
     }
     private fun enabled(key:String, fallback:Boolean=true)=prefs.getBoolean(key,if(key=="enabled")!BuildConfig.NEXORA_DEV else fallback)
     private fun expandedMs()=NexoraPolicy.expandedMillis(3)
@@ -224,7 +233,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         plugged=plugType!=0
         batteryVoltage=intent.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE,-1)
         batteryStatus=intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1)
-        if(oldPlug!=plugType || oldStatus!=batteryStatus){chargeSession++;chargeRate=ChargeRate.UNKNOWN;measuredWatts=null;chargeJob?.cancel();chargeJob=null}
+        if(oldPlug!=plugType || oldStatus!=batteryStatus){chargeSession++;chargeRate=ChargeRate.UNKNOWN;chargeSamples.clear();measuredWatts=null;chargeJob?.cancel();chargeJob=null}
         if(oldPlug!=0 && !plugged){pending.removeAll{it.second.eventType=="CHARGING_STARTED" && it.second.demoId==null};if(flash?.eventType=="CHARGING_STARTED" && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}}
     }
     private var flashUntil = 0L
@@ -300,7 +309,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private fun confirmedUnlock(){
         if(!displayAwake() || keyguard.isDeviceLocked)return
         hadLockedScreen=false
-        if(!enabled("enabled") || !enabled("events") || !enabled("event_unlock",false) || ringing())return
+        if(!enabled("enabled") || !enabled("events") || !enabled("event_unlock",true) || ringing())return
         val now=SystemClock.uptimeMillis()
         if(now-lastUnlockAt<1300L)return
         lastUnlockAt=now
@@ -433,7 +442,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val wifi=request=="demo_wifi"
                     show(Card("connect",if(wifi)"Wi-Fi connected" else "Bluetooth connected",if(wifi)"NEXORA Lab" else "NEXORA Buds",BLUE,eventType=if(wifi)"WIFI_CONNECTED" else "BLUETOOTH_CONNECTED",badge=if(wifi)"NEXORA Lab" else "NEXORA Buds",demoId=++demoSerial));return@collect
                 }
-                if(request in listOf("demo_unlock","demo_face","demo_fingerprint")){val style=when(request){"demo_face"->"FACE_PREVIEW";"demo_fingerprint"->"FINGERPRINT_PREVIEW";else->null};show(Card("unlock","Unlocked","Animation preview",GREEN,eventType=style,demoId=++demoSerial));return@collect}
+                if(request in listOf("demo_face","demo_fingerprint")){val style=when(request){"demo_face"->"FACE_PREVIEW";"demo_fingerprint"->"FINGERPRINT_PREVIEW";else->null};show(Card("unlock","Unlocked","Animation preview",GREEN,eventType=style,demoId=++demoSerial));return@collect}
                 if(request in listOf("demo_charge","demo_fast","demo_slow","demo_super")){
                     val rate=when(request){"demo_super"->ChargeRate.SUPERFAST;"demo_fast"->ChargeRate.FAST;"demo_slow"->ChargeRate.SLOW;else->ChargeRate.NORMAL}
                     val watts=when(rate){ChargeRate.SLOW->5.2f;ChargeRate.NORMAL->16.4f;ChargeRate.FAST->23.1f;else->45.0f}
@@ -696,7 +705,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         syncPerformance()
         val all = cards()
-        if(!expanded || all.none{it.kind=="energy"}){chargeJob?.cancel();chargeJob=null;measuredWatts=null}
+        if(all.none{it.kind=="energy"}){chargeJob?.cancel();chargeJob=null;measuredWatts=null}
         if (all.isEmpty()) { selection=0; selectedId=null; autoFocus=null; browsing=false; expanded=false; current=null; hide();syncNotch();return }
         removeNotch()
         val focus=autoFocus
@@ -766,8 +775,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         v.preview = preview != 0
         v.card = next
         v.hasIndicator=hasIndicator
-        if(isExpanded && next.kind=="energy" && next.eventType=="CHARGING_STARTED" && next.demoId==null)updateChargeRate()
-        else {chargeJob?.cancel();chargeJob=null;measuredWatts=null}
+        if(chargeVisible())updateChargeRate()
+        else {chargeJob?.cancel();chargeJob=null;measuredWatts=null;chargeSamples.clear();chargeRate=ChargeRate.UNKNOWN}
         v.updateAssets()
         v.count = all.size
         v.index = selection
@@ -1275,7 +1284,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         // A single glyph travels and scales with the capsule. Every coordinate is in local
         // drawing space and the outer silhouette is clipped before entering this renderer.
-        private fun horizonDuration()=1.55f
+        private fun horizonDuration()=PeakMotion.horizonSeconds(card.chargeRate)
         private fun horizonTier()=PeakMotion.tier(card.chargeRate)
         private fun horizonAge(age:Float)=if(reducedMotion)3f else age
         private fun signatureLayout(canvas:Canvas,w:Float,h:Float,e:Float,rawAge:Float){
@@ -1311,8 +1320,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     if(paused){color(Color.WHITE);paint.strokeWidth=2.8f;canvas.drawLine(-3f,-5f,-3f,5f,paint);canvas.drawLine(3f,-5f,3f,5f,paint)}
                 }else if(isEnergy){
                     val strike=if(reduced || e<.45f)1f else NexoraPolicy.phase(age,.34f,.61f)
-                    val impact=if(reduced)0f else NexoraPolicy.pulse(age,.58f,1.08f)*e
-                    if(impact>0f){color(tone,(70*impact).toInt());canvas.drawCircle(0f,0f,19f+6f*impact,paint)}
+                    val impact=if(reduced)0f else PeakMotion.chargePulse(age,card.chargeRate)*e
+                    if(impact>0f){color(tone,(70*impact).toInt());canvas.drawCircle(0f,0f,19f+(4f+3f*horizonTier())*impact,paint)}
                     canvas.save();canvas.scale(1f+.09f*impact,1f+.09f*impact)
                     effectPath.reset();effectPath.moveTo(3f,-18f);effectPath.lineTo(-12f,2f);effectPath.lineTo(-1f,2f);effectPath.lineTo(-5f,18f);effectPath.lineTo(13f,-5f);effectPath.lineTo(3f,-5f);effectPath.close()
                     color(blend(tone,Color.WHITE,.2f),(255*(.35f+.65f*strike)).toInt());canvas.drawPath(effectPath,paint);canvas.restore()
@@ -1335,7 +1344,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                             securityPath.reset();securityPath.moveTo(9f,13f);securityPath.quadTo(9f,17f,7.3f,21f);trace(canvas,securityPath,p)
                             canvas.restore()
                             if(!reduced){val scan=NexoraPolicy.phase(age,.10f,.92f);color(0xFFD8FFFF.toInt(),(180*NexoraPolicy.pulse(age,.10f,.92f)).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1f;canvas.drawLine(-17f,-17f+34f*scan,17f,-17f+34f*scan,paint)}
-                        }else if(style=="FACE_PREVIEW" || unlocked){
+                        }else if(style=="FACE_PREVIEW"){
                             val open=if(unlocked)NexoraPolicy.phase(age,.05f,.46f)else 0f
                             val r=12f+6f*open
                             for(i in 0..3){
@@ -1384,7 +1393,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(labelFade>0f && rightWidth>0f){
                 if(labelFade<.999f)canvas.saveLayerAlpha(0f,0f,w,h,(labelFade*255).toInt()) else canvas.save()
                 val textSize=min(if(isEnergy)14f else 10.5f,(topHeight/density-6f).coerceAtLeast(8f))
-                val speed=""
+                val speed=if(isEnergy && card.eventType=="CHARGING_STARTED" && card.demoId==null)measuredWatts?.let{String.format(java.util.Locale.ROOT,"%.1f W",it)}.orEmpty() else ""
                 val twoLines=speed.isNotBlank() && cameraY>=dp(12f) && topHeight-cameraY>=dp(12f)
                 text(canvas,compactLabel,right,cameraY+dp(if(twoLines)1f else textSize*.35f),if(twoLines)12f else textSize,tone,rightWidth,true)
                 if(twoLines)text(canvas,speed,right,cameraY+dp(10f),8f,tone,rightWidth)
@@ -1399,7 +1408,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val available=(w-textX-dp(17f)).coerceAtLeast(0f)
             text(canvas,tr(card.title),textX,y+dp(29f),17f,Color.WHITE,available,true)
             text(canvas,if(isEnergy)card.detail.ifBlank{"Power connected"} else if(unlocked)"Device unlocked" else "Unlock your device",textX,y+dp(48f),12f,0xFF9DA1AA.toInt(),available)
-            if(isEnergy && card.title=="Charging")text(canvas,tr(if(card.demoId!=null)"Simulated battery power" else "Battery power"),textX,y+dp(61f),9f,0xFF9DA1AA.toInt(),available)
+            if(isEnergy && card.eventType!="CHARGING_COMPLETE" && card.title!="Fully charged" && card.title!="Charging paused" && card.eventType!="BATTERY_LOW")text(canvas,tr(if(card.demoId!=null)"Simulated battery power" else "Battery power"),textX,y+dp(61f),9f,0xFF9DA1AA.toInt(),available)
             if(isEnergy && card.progress!=null){
                 val level=card.progress ?: 0f
                 val l=dp(22f);val r=w-l;val by=y+dp(71f);val bh=dp(5f)
@@ -1414,7 +1423,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         if(!reduced && card.accent==GREEN && card.eventType!="CHARGING_COMPLETE" && card.title!="Fully charged" && card.title!="Charging paused" && p<1f && fill-l>dp(8f)){
                             canvas.save()
                             rect.set(l,by,fill,by+bh);path.reset();path.addRoundRect(rect,bh/2,bh/2,Path.Direction.CW);canvas.clipPath(path)
-                            val sweepWidth=dp(34f)
+                            val sweepWidth=dp(24f+12f*horizonTier())
                             val travel=NexoraPolicy.phase(p,.66f,1f)
                             val start=l-sweepWidth+(fill-l+sweepWidth)*travel
                             color(Color.WHITE,(140*NexoraPolicy.pulse(p,.66f,1f)).toInt())
@@ -1656,7 +1665,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             }
             if(card.kind=="energy" || card.kind=="unlock" || card.kind=="lock") {
                 signatureLayout(canvas,w,h,expansion,age)
-                if(age<2.35f && !reducedMotion && (expansion>0f || geometry?.isRunning==true))requestEffectFrame()
+                if(!reducedMotion && (age<2.35f || (card.kind=="energy" && card.chargeRate!=ChargeRate.UNKNOWN && (card.demoId!=null || flash?.eventType=="CHARGING_STARTED"))) && (expansion>0f || geometry?.isRunning==true))requestEffectFrame()
                 return
             }
             if (w < dp(82f)) { if(age<1.3f && !reducedMotion && geometry?.isRunning==true) requestEffectFrame(); return }

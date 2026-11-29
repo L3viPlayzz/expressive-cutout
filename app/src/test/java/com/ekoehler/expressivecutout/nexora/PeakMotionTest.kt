@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PeakMotionTest {
+    @Test fun chargePulseHasDistinctCadence(){
+        assertEquals(0f,PeakMotion.chargePulse(0f,ChargeRate.FAST),.001f)
+        assertEquals(0f,PeakMotion.chargePulse(Float.NaN,ChargeRate.FAST),.001f)
+        assertNotEquals(PeakMotion.chargePulse(.8f,ChargeRate.SLOW),PeakMotion.chargePulse(.8f,ChargeRate.SUPERFAST))
+    }
     @Test fun profilesAreRelatedButDistinct() {
         val rates=listOf(ChargeRate.SLOW,ChargeRate.NORMAL,ChargeRate.FAST,ChargeRate.SUPERFAST)
         assertEquals(listOf(0,1,2,3),rates.map{PeakMotion.tier(it)})

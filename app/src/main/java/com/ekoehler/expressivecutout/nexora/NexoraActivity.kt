@@ -92,7 +92,7 @@ class NexoraActivity : ComponentActivity() {
         sequenceJob?.cancel();benchmarkResult=null;NexoraDiagnostics.reset(true);NexoraBenchmark.start(pssMiB());drawPage()
         benchmarkJob=mainScope.launch{
             try {
-                val events=listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_wifi","demo_bluetooth","demo_unlock","demo_lock","demo_message")
+                val events=listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_wifi","demo_bluetooth","demo_face","demo_lock","demo_message")
                 // Full dwell, then sustained retargeting. No real device changes.
                 for(event in events){NexoraBenchmark.step(event,android.os.SystemClock.uptimeMillis());requestIsland(event);delay(6800);NexoraBenchmark.memory(pssMiB())}
                 repeat(5){for(event in events){NexoraBenchmark.step(event,android.os.SystemClock.uptimeMillis());requestIsland(event);delay(450)};NexoraBenchmark.memory(pssMiB())}
@@ -421,7 +421,7 @@ class NexoraActivity : ComponentActivity() {
                         prefs.edit().putInt("island_width",100).putInt("island_height_v2",28).putInt("island_x",0).putInt("island_y_v2",0)
                             .putBoolean("focus_mode",false).putBoolean("haptics",true).putBoolean("reduce_motion",false)
                             .putBoolean("music",true).putBoolean("hide_in_player",true).putBoolean("timers",true).putBoolean("events",true)
-                            .putBoolean("event_energy",true).putBoolean("charge_live",false).putBoolean("event_connect",true).putBoolean("event_unlock",false).putBoolean("lock_wake",false).putBoolean("event_system",false).putBoolean("hide_in_dialer",true)
+                            .putBoolean("event_energy",true).putBoolean("charge_live",false).putBoolean("event_connect",true).putBoolean("event_unlock",true).putBoolean("lock_wake",false).putBoolean("event_system",false).putBoolean("hide_in_dialer",true)
                             .putBoolean("notifications",true).putBoolean("silent_notifications",false).putBoolean("message_text",true).putBoolean("queue_events",false).putBoolean("live_progress",true).putBoolean("inbox",true).putBoolean("notch_inbox",true).putBoolean("swipe_switch",true).putBoolean("swipe_close",true).putBoolean("swipe_shade",false).apply()
                         calibrating=true;calibrationMode=1;drawCalibration()
                     }.show()
@@ -474,7 +474,6 @@ class NexoraActivity : ComponentActivity() {
                 button("Wi-Fi connection","Sample network: NEXORA Lab"){requestIsland("demo_wifi")}
                 button("Bluetooth connection","Sample accessory: NEXORA Buds"){requestIsland("demo_bluetooth")}
                 button("Wake Signature","Sample locked capsule"){requestIsland("demo_lock")}
-                button("Unlock Signature","Sample confirmation"){requestIsland("demo_unlock")}
                 button("Unlock • Face concept","DEV simulation only • no biometric detection"){requestIsland("demo_face")}
                 button("Unlock • Fingerprint concept","DEV simulation only • no biometric detection"){requestIsland("demo_fingerprint")}
                 button("Music preview","Real size calibration with sample artwork"){calibrating=true;calibrationMode=2;drawCalibration()}
@@ -482,7 +481,7 @@ class NexoraActivity : ComponentActivity() {
                     if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,tr("Enable the Dev Island first"),Toast.LENGTH_SHORT).show();return@button}
                     sequenceJob?.cancel()
                     sequenceJob=mainScope.launch{
-                        for(event in listOf("demo_message","demo_fast","demo_wifi","demo_bluetooth","demo_slow","demo_charge","demo_super","demo_unlock")){
+                        for(event in listOf("demo_message","demo_fast","demo_wifi","demo_bluetooth","demo_slow","demo_charge","demo_super","demo_face")){
                             requestIsland(event);delay(450)
                         }
                     }
@@ -490,7 +489,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Showcase sequence","Four simulated wattages and unlock • full animation time"){
                     if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,tr("Enable the Dev Island first"),Toast.LENGTH_SHORT).show();return@button}
                     sequenceJob?.cancel();sequenceJob=mainScope.launch{
-                        for(event in listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_unlock")){requestIsland(event);delay(6800)}
+                        for(event in listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_face")){requestIsland(event);delay(6800)}
                     }
                 }
                 button("Stop sequence","Cancel remaining simulated events"){sequenceJob?.cancel();requestIsland("demo_clear")}
@@ -544,7 +543,7 @@ class NexoraActivity : ComponentActivity() {
                 toggle("Charging & battery","Power connected, full and low battery","event_energy")
                 toggle("Live charging","Keep the real battery level compact while plugged in","charge_live",false)
                 toggle("Connectivity","Wi-Fi, Bluetooth, VPN, headphones and hotspot","event_connect")
-                toggle("Unlock Signature","Optional • confirmed device unlock, not biometric scanning","event_unlock",false)
+                toggle("Unlock","Confirmed device unlock, not biometric scanning","event_unlock",true)
                 toggle("Wake island","Show the compact lock while the lock screen is awake, never on AOD","lock_wake",false)
                 toggle("Other system events","USB, debugging and ringer mode","event_system")
                 heading("CALLS")

@@ -25,7 +25,7 @@ internal object NexoraBenchmark {
     fun step(request:String,now:Long){
         if(!running)return
         expected++;stepShown=false;stepAccepted=false;acceptedId=null;sentAt=now
-        expectedKind=when(request){"demo_slow","demo_charge","demo_fast","demo_super"->"energy";"demo_wifi","demo_bluetooth"->"connect";"demo_unlock"->"unlock";"demo_lock"->"lock";else->"message"}
+        expectedKind=when(request){"demo_slow","demo_charge","demo_fast","demo_super"->"energy";"demo_wifi","demo_bluetooth"->"connect";"demo_face","demo_fingerprint"->"unlock";"demo_lock"->"lock";else->"message"}
         expectedRate=when(request){"demo_slow"->"SLOW";"demo_charge"->"NORMAL";"demo_fast"->"FAST";"demo_super"->"SUPERFAST";else->""}
     }
     fun accept(id:Long?){if(running && !stepAccepted && id!=null){accepted++;stepAccepted=true;acceptedId=id}}
