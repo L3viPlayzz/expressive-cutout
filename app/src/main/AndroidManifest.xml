@@ -49,7 +49,6 @@
 
         <activity
             android:name=".nexora.NexoraActivity"
-            android:enableOnBackInvokedCallback="false"
             android:exported="true"
             android:label="${nexoraLabel}"
             android:theme="@style/Theme.ExpressiveCutout">

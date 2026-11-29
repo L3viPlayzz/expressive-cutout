@@ -1,6 +1,7 @@
 package com.ekoehler.expressivecutout.nexora
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import com.ekoehler.expressivecutout.BuildConfig
 import com.ekoehler.expressivecutout.notifications.TestCaller
 import com.ekoehler.expressivecutout.notifications.TestNotifier
@@ -29,7 +30,14 @@ import com.ekoehler.expressivecutout.service.CutoutNotificationListenerService
 import com.ekoehler.expressivecutout.system.ShizukuState
 import com.ekoehler.expressivecutout.system.ShizukuStatus
 
-class NexoraActivity : Activity() {
+class NexoraActivity : ComponentActivity() {
+    private val navigationBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            sequenceJob?.cancel()
+            stopBenchmark()
+            if(calibrating) exitCalibration() else {page="home";drawPage()}
+        }
+    }
     private val blue = Color.rgb(99,202,255)
     private val violet = Color.rgb(181,151,255)
     private val white = Color.WHITE
@@ -71,6 +79,7 @@ class NexoraActivity : Activity() {
     private fun surface(c:Int,r:Int=22)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat()}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        onBackPressedDispatcher.addCallback(this,navigationBack)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
         androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=false;isAppearanceLightNavigationBars=false}
         page=savedInstanceState?.getString("page") ?: "home"
@@ -108,12 +117,6 @@ class NexoraActivity : Activity() {
         statusJob?.cancel()
         mainScope.cancel()
         super.onDestroy()
-    }
-    @Deprecated("Use system back navigation")
-    override fun onBackPressed(){
-        sequenceJob?.cancel()
-        stopBenchmark()
-        if(calibrating) exitCalibration() else if(page!="home"){page="home";drawPage()} else super.onBackPressed()
     }
     private fun label(value:String,size:Float=14f,color:Int=white,bold:Boolean=false)=TextView(this).apply{
         text=value;textSize=size;setTextColor(color);if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
@@ -210,6 +213,7 @@ class NexoraActivity : Activity() {
     }
     private fun go(target:String){sequenceJob?.cancel();stopBenchmark();page=if(target=="lab" && !isDev)"home" else target;drawPage()}
     private fun attachPage(scroll:ScrollView){
+        navigationBack.isEnabled=calibrating || page!="home"
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll){view,insets->
             val safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             view.setPadding(safe.left,safe.top,safe.right,safe.bottom)
