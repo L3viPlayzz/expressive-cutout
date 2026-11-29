@@ -1055,7 +1055,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
                 val intent=android.content.Intent()
                 val results=android.os.Bundle().apply{putCharSequence(remote.resultKey,text)}
                 android.app.RemoteInput.addResultsToIntent(arrayOf(remote),intent,results)
-                android.app.RemoteInput.setResultsSource(intent,android.app.RemoteInput.SOURCE_FREE_FORM)
+                android.app.RemoteInput.setResultsSource(intent,android.app.RemoteInput.SOURCE_FREE_FORM_INPUT)
                 current.action.send(listener,0,intent)
                 true
             }.getOrDefault(false)
