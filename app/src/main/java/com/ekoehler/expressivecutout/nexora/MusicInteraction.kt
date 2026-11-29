@@ -14,18 +14,24 @@ internal object MusicInteraction {
     fun position(fraction:Float,duration:Long):Long? =
         if(!fraction.isFinite() || duration<=0L)null else (fraction.coerceIn(0f,1f).toDouble()*duration).toLong().coerceIn(0L,duration)
     fun railHit(x:Float,y:Float,width:Float,top:Float,density:Float):Boolean{
-        if(!density.isFinite() || density<=0f || width<=2*RAIL_MARGIN_DP*density)return false
+        if(!x.isFinite() || !y.isFinite() || !top.isFinite() || !width.isFinite() || !density.isFinite() || density<=0f || width<=2*RAIL_MARGIN_DP*density)return false
         return x in (RAIL_MARGIN_DP-8f)*density..width-(RAIL_MARGIN_DP-8f)*density &&
             y in top+52f*density..top+89f*density
     }
     /** -1 previous, 0 play/pause, 1 next; null outside the actual controls. */
     fun control(x:Float,y:Float,width:Float,top:Float,density:Float):Int?{
-        if(!width.isFinite() || width<=0f || density<=0f || !density.isFinite())return null
+        if(!x.isFinite() || !y.isFinite() || !top.isFinite() || !width.isFinite() || width<=0f || density<=0f || !density.isFinite())return null
         if(kotlin.math.abs(y-top-CONTROL_Y_DP*density)>22f*density)return null
         val reach=minOf(23f*density,width*.08f)
-        return listOf(-1 to .34f,0 to .50f,1 to .66f).firstOrNull{kotlin.math.abs(x-width*it.second)<=reach}?.first
+        return when {
+            kotlin.math.abs(x-width*.34f)<=reach -> -1
+            kotlin.math.abs(x-width*.50f)<=reach -> 0
+            kotlin.math.abs(x-width*.66f)<=reach -> 1
+            else -> null
+        }
     }
     fun confirmed(position:Long,target:Long,duration:Long):Boolean {
+        if(duration<=0L || position !in 0L..duration || target !in 0L..duration)return false
         val tolerance=minOf(2000L,maxOf(250L,duration/100L))
         return kotlin.math.abs(position.toDouble()-target.toDouble())<=tolerance
     }

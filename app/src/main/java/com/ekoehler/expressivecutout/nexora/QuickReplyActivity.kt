@@ -63,8 +63,9 @@ internal object QuickReply {
     }
     fun take(token:Long):ReplyTicket?{
         val pending=offer
+        if(pending?.first!=token)return null
         offer=null
-        return pending?.takeIf{it.first==token && QuickReplyPolicy.offerValid(SystemClock.elapsedRealtime(),createdAt)}?.second
+        return pending.takeIf{QuickReplyPolicy.offerValid(SystemClock.elapsedRealtime(),createdAt)}?.second
     }
     fun clear(){offer=null}
 }

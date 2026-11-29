@@ -63,3 +63,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - On physical Android 10 and 17 devices, validate permissions, overlay lifecycle, background transitions, rotation, lock/unlock, quick reply and media controls. Confirm recovery after memory pressure and thermal throttling.
 - Verify Consumer merged manifest disables backup, test receivers and Shizuku provider; verify DEV retains its distinct package and diagnostics. Do not treat successful CI as device certification.
 - Verify final version metadata and signing before distribution; retain the release candidate label until manual acceptance is complete.
+
+## RC14 audit / RC15 final polish
+- RC14 rejects invalid music gesture geometry and invalid seek confirmations; avoids allocating a control list for each hit test. Stale reply tokens cannot consume a newer offer. DEV benchmark resets all request state.
+- Keep core live activities and configurable notch gestures. Legacy QuickControl references require a complete branch-wide reference check before deletion; no speculative feature removal.
+- RC15 remains the final polish candidate. Manual device testing, translations, Play policy declarations, signed AAB and publisher approval remain release gates.

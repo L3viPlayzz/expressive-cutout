@@ -22,8 +22,15 @@ class MusicInteractionTest {
         assertNull(MusicInteraction.control(10f,139f,300f,28f,1f))
         assertNull(MusicInteraction.control(150f,96f,300f,28f,1f))
     }
+    @Test fun invalidGeometryCannotTriggerControls(){
+        assertNull(MusicInteraction.control(150f,Float.NaN,300f,28f,1f))
+        assertNull(MusicInteraction.control(150f,139f,300f,Float.NaN,1f))
+        assertFalse(MusicInteraction.railHit(150f,96f,Float.POSITIVE_INFINITY,28f,1f))
+    }
     @Test fun confirmationRequiresNearbyPosition(){
         assertTrue(MusicInteraction.confirmed(121000,120000,240000))
         assertFalse(MusicInteraction.confirmed(1000,120000,240000))
+        assertFalse(MusicInteraction.confirmed(-1,0,240000))
+        assertFalse(MusicInteraction.confirmed(0,0,0))
     }
 }

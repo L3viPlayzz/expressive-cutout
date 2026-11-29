@@ -21,7 +21,7 @@ internal object NexoraBenchmark {
     private var motionEnds=0
     private var maxPss=0
     private var basePss=0
-    fun start(pss:Int){running=BuildConfig.NEXORA_DEV;expected=0;accepted=0;shown=0;stepShown=false;stepAccepted=false;latencySum=0.0;motionStarts=0;motionEnds=0;basePss=pss;maxPss=pss}
+    fun start(pss:Int){running=BuildConfig.NEXORA_DEV;expected=0;accepted=0;shown=0;stepShown=false;stepAccepted=false;acceptedId=null;expectedKind="";expectedRate="";sentAt=0L;latencySum=0.0;motionStarts=0;motionEnds=0;basePss=pss;maxPss=pss}
     fun step(request:String,now:Long){
         if(!running)return
         expected++;stepShown=false;stepAccepted=false;acceptedId=null;sentAt=now
