@@ -124,6 +124,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var mutedApps:Set<String> = emptySet()
     private var foregroundPackage:String?=null
     private fun hidePlayer(pkg:String?)=NexoraPolicy.hideDuplicate(enabled("hide_in_player"),foregroundPackage,pkg)
+    private fun systemCallOnly(pkg:String?)=BuildConfig.NEXORA_DEV && pkg!=service.packageName && enabled("dev_system_calls",false)
     private fun hideCall(pkg:String?)=!(BuildConfig.NEXORA_DEV && pkg==service.packageName) && NexoraPolicy.hideDuplicate(enabled("hide_in_dialer"),foregroundPackage,pkg)
     private fun focused()=enabled("focus_mode",false)
     private var batteryLevel = -1
@@ -497,7 +498,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         if (locked) {
             if(enabled("lock_wake",false) && enabled("events") && keyguard.isDeviceLocked && result.none{it.kind=="lock" || it.kind=="unlock"} && !ringing())result.add(Card("lock","Locked","Unlock your device",VIOLET))
-            OnCallBus.state.value?.let { result.add(Card("call",if(it.ongoing)"On call" else "Incoming call",if(it.ongoing)"Call in progress" else "Unlock to view",GREEN)) }
+            OnCallBus.state.value?.takeIf{!it.ongoing || !systemCallOnly(it.packageName)}?.let { result.add(Card("call",if(it.ongoing)"On call" else "Incoming call",if(it.ongoing)"Call in progress" else "Unlock to view",GREEN)) }
             return result
         }
         if(ringing())inboxOpen=false
@@ -514,7 +515,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if (!focused() && prefs.getBoolean("music", true)) NowPlayingBus.state.value?.takeIf { it.packageName !in mutedApps && !hidePlayer(it.packageName) && (it.isPlaying || (expanded && current?.kind == "music")) }?.let {
             result.add(Card("music", it.title ?: "Now playing", it.artist.orEmpty(), VIOLET, mediaIntent))
         }
-        OnCallBus.state.value?.takeIf{!it.ongoing || !hideCall(it.packageName)}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, callIntent)) }
+        OnCallBus.state.value?.takeIf{!it.ongoing || (!hideCall(it.packageName) && !systemCallOnly(it.packageName))}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, callIntent)) }
         if(!focused() && enabled("timers"))RunningTimerBus.state.value?.let { result.add(Card("timer", it.label ?: "Timer", "", BLUE, timerIntent)) }
         if (browsing && enabled("inbox")) NotificationInboxBus.items.value.forEach {
             if (it.packageName !in mutedApps && it.key != flash?.key && result.none{card->card.key==it.key} && (enabled("silent_notifications") || !it.silent)) result.add(Card("message", if(enabled("message_text"))it.title else it.appName, it.appName, BLUE, key = it.key, appIcon=appIcon(it.packageName)))
@@ -689,7 +690,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
         v.preview = preview != 0
         val rateChanged=!changed && next.kind=="energy" && v.card.chargeRate!=next.chargeRate && next.chargeRate!=ChargeRate.UNKNOWN
         v.card = next
-        if(rateChanged)v.rateConfirmed()
+        if(rateChanged && isExpanded && flash?.eventType=="CHARGING_STARTED" && autoCollapseAt>0L){
+            v.rateConfirmed()
+            val deadline=SystemClock.uptimeMillis()+(PeakMotion.horizonSeconds(next.chargeRate)*1000f).toLong()+180L
+            autoCollapseAt=maxOf(autoCollapseAt,deadline)
+            flashUntil=maxOf(flashUntil,autoCollapseAt+compactMs())
+        }
         v.updateAssets()
         v.count = all.size
         v.index = selection
@@ -1096,7 +1102,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         // drawing space and the outer silhouette is clipped before entering this renderer.
         private fun horizonDuration()=PeakMotion.horizonSeconds(card.chargeRate)
         private fun horizonTier()=PeakMotion.tier(card.chargeRate)
-        private fun horizonAge(age:Float)=if(reducedMotion)3f else min(age,rateAge())
+        private fun horizonAge(age:Float)=if(reducedMotion)3f else PeakMotion.effectAge(age,rateAge())
         private fun signatureLayout(canvas:Canvas,w:Float,h:Float,e:Float,rawAge:Float){
             val reduced=reducedMotion
             val age=if(reduced)3f else rawAge
@@ -1117,9 +1123,20 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 if(visibility<.999f)canvas.saveLayerAlpha(0f,0f,w,h,(visibility*255).toInt()) else canvas.save()
                 canvas.translate(gx,gy)
                 canvas.scale(diameter/48f,diameter/48f)
-                if(isEnergy){
+                if(isEnergy && (card.eventType=="BATTERY_LOW" || card.eventType=="CHARGING_COMPLETE" || card.title=="Fully charged" || card.title=="Charging paused")){
+                    val low=card.eventType=="BATTERY_LOW"
+                    val paused=card.title=="Charging paused"
+                    val amount=(card.progress ?: if(low).15f else if(paused)0f else 1f).coerceIn(0f,1f)
+                    color(tone,230);paint.style=Paint.Style.STROKE;paint.strokeWidth=2f
+                    canvas.drawRoundRect(-13f,-17f,13f,17f,5f,5f,paint)
+                    color(tone);canvas.drawRoundRect(-5f,-21f,5f,-18f,1.5f,1.5f,paint)
+                    val level=amount*NexoraPolicy.phase(age,.05f,.95f)
+                    if(level>0f){color(blend(tone,Color.BLACK,.30f));canvas.drawRoundRect(-10f,14f-28f*level,10f,14f,3f,3f,paint)}
+                    if(!low && !paused){color(Color.WHITE);paint.style=Paint.Style.STROKE;paint.strokeWidth=2.4f;effectPath.reset();effectPath.moveTo(-6f,0f);effectPath.lineTo(-1f,5f);effectPath.lineTo(7f,-5f);trace(canvas,effectPath,NexoraPolicy.phase(age,.55f,1.2f))}
+                    if(paused){color(Color.WHITE);paint.strokeWidth=2.8f;canvas.drawLine(-3f,-5f,-3f,5f,paint);canvas.drawLine(3f,-5f,3f,5f,paint)}
+                }else if(isEnergy){
                     val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
-                    val fill=if(rateAge()<3f)1f else NexoraPolicy.phase(p,.12f,.70f)
+                    val fill=NexoraPolicy.phase(age/horizonDuration(),.12f,.70f)
                     effectPath.reset();effectPath.moveTo(3f,-18f);effectPath.lineTo(-12f,2f);effectPath.lineTo(-1f,2f);effectPath.lineTo(-5f,18f);effectPath.lineTo(13f,-5f);effectPath.lineTo(3f,-5f);effectPath.close()
                     color(blend(Color.BLACK,tone,.25f));canvas.drawPath(effectPath,paint)
                     canvas.save();canvas.clipPath(effectPath)
@@ -1187,7 +1204,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             }
             // Horizon: a single curved route, staggered light pulses, no overlapping ribbons.
             // Draw only in the free strip below the labels, then curve up to the charging mark.
-            if(isEnergy && !reduced && card.accent==GREEN && e>.55f){
+            if(isEnergy && !reduced && card.accent==GREEN && card.eventType!="CHARGING_COMPLETE" && card.title!="Fully charged" && card.title!="Charging paused" && e>.55f){
                 val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
                 val tier=horizonTier()
                 val yy=topHeight+dp(61f)
@@ -1248,9 +1265,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 if(r>l){
                     color(0xFF1B2924.toInt());canvas.drawRoundRect(l,by,r,by+bh,bh/2,bh/2,paint)
                     if(fill>l){
-                        color(Color.WHITE);gradientMatrix.reset();gradientMatrix.setScale(r-l,bh);gradientMatrix.postTranslate(l,by);chargeGradient.setLocalMatrix(gradientMatrix);paint.shader=chargeGradient
+                        color(if(card.accent==RED)RED else Color.WHITE);gradientMatrix.reset();gradientMatrix.setScale(r-l,bh);gradientMatrix.postTranslate(l,by);if(card.accent!=RED){chargeGradient.setLocalMatrix(gradientMatrix);paint.shader=chargeGradient}
                         canvas.drawRoundRect(l,by,fill,by+bh,bh/2,bh/2,paint);paint.shader=null
-                        if(!reduced && p<1f && fill-l>dp(8f)){
+                        if(!reduced && card.accent==GREEN && card.eventType!="CHARGING_COMPLETE" && card.title!="Fully charged" && card.title!="Charging paused" && p<1f && fill-l>dp(8f)){
                             canvas.save()
                             rect.set(l,by,fill,by+bh);path.reset();path.addRoundRect(rect,bh/2,bh/2,Path.Direction.CW);canvas.clipPath(path)
                             val sweepWidth=dp(34f)

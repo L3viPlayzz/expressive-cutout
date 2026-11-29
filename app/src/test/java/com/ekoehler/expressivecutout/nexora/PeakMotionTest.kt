@@ -9,6 +9,9 @@ class PeakMotionTest {
         assertEquals(listOf(0,1,2,3),rates.map{PeakMotion.tier(it)})
         assertEquals(listOf(2.3f,2.1f,2f,1.9f),rates.map{PeakMotion.horizonSeconds(it)})
         assertEquals(1,PeakMotion.tier(ChargeRate.UNKNOWN))
+        assertEquals(.5f,PeakMotion.effectAge(2f,.5f),.0001f)
+        assertEquals(2f,PeakMotion.effectAge(2f,10f),.0001f)
+        assertEquals(0f,PeakMotion.effectAge(-1f,2f),.0001f)
         for(tier in 0..3){
             val offsets=(0..tier).map{PeakMotion.waveOffset(tier,it)}
             assertEquals(0f,offsets.first(),.0001f)

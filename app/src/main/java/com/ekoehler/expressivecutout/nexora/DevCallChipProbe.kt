@@ -23,15 +23,20 @@ internal object DevCallChipProbe {
     private var job: Job? = null
     private var stopRequested = false
     private var needsRestore = false
+    private var accepted = false
     var report = "Not tested yet"
         private set
 
     private fun eligible(context: Context): Boolean {
         val prefs = context.getSharedPreferences("nexora", Context.MODE_PRIVATE)
         val call = OnCallBus.state.value
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
         return BuildConfig.NEXORA_DEV && Build.VERSION.SDK_INT >= 31 &&
             CutoutAccessibilityService.bound.value && prefs.getBoolean("enabled", false) &&
-            !prefs.getBoolean("focus_mode", false) && call?.ongoing == true &&
+            !prefs.getBoolean("focus_mode", false) && power?.isInteractive == true && keyguard?.isKeyguardLocked == false &&
+            context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
+            NexoraCalibration.mode.value == 0 && !prefs.getBoolean("dev_system_calls", false) && call?.ongoing == true &&
             call.packageName != context.packageName
     }
 
@@ -44,6 +49,7 @@ internal object DevCallChipProbe {
         if (!ready()) { report = "Shizuku is not READY. Check Setup & Shizuku."; return }
         if (!eligible(context)) { report = "Requires Android 12+, enabled DEV Island and a real connected call."; return }
         stopRequested = false
+        accepted = false
         report = "Sending call-chip-only flag…"
         job = scope.launch {
             val result = withContext(Dispatchers.IO) { applyFlag(context, FLAG) }
@@ -54,18 +60,19 @@ internal object DevCallChipProbe {
                 return@launch
             }
             needsRestore = true
+            accepted = true
             report = "API accepted • visually verify the system chip. Auto restore in 45 seconds."
             val until = SystemClock.elapsedRealtime() + 45_000L
             while (!stopRequested && eligible(context) && ready() && SystemClock.elapsedRealtime() < until) delay(250)
-            finish(context, "Test ended")
+            finish(context, "API accepted • visual result unverified • test ended")
         }
     }
 
     fun restore(context: Context) {
         if (!BuildConfig.NEXORA_DEV) return
         stopRequested = true
-        if (job?.isActive == true) { report = "Restoring…"; return }
-        job = scope.launch { finish(context, "Manual restore") }
+        if (job?.isActive == true) { report = if(ready())"Restoring…" else "Shizuku unavailable. Reconnect and restore again, or force stop DEV."; return }
+        job = scope.launch { finish(context, if(accepted)"API accepted • visual result unverified • manual restore" else "Manual restore") }
     }
 
     private suspend fun finish(context: Context, prefix: String) {
@@ -87,6 +94,10 @@ internal object DevCallChipProbe {
     private fun applyFlag(context: Context, flags: Int): String? = runCatching {
         check(BuildConfig.NEXORA_DEV)
         check(flags == 0 || flags == FLAG)
+        if(flags!=0){
+            val actual=Class.forName("android.app.StatusBarManager").getField("DISABLE_ONGOING_CALL_CHIP").getInt(null)
+            check(actual==FLAG) { "Call-chip flag differs on this Android version; no changes made" }
+        }
         check(ready()) { "Shizuku unavailable" }
         val raw = requireNotNull(SystemServiceHelper.getSystemService("statusbar"))
         val binder = ShizukuBinderWrapper(raw)

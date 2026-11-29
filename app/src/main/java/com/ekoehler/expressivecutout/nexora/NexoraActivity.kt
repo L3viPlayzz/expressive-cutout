@@ -406,7 +406,8 @@ class NexoraActivity : Activity() {
                 button("Multiple notifications","Exercise the inbox and queue"){postTest{TestNotifier.sendPair(this)}}
                 button("Download progress","Exercise live progress"){postTest{TestNotifier.sendProgress(this)}}
                 heading("ADAPTIVE CALL • EXPERIMENTAL")
-                add(label("Real call only. Start while a connected call is active and the system call chip is visible. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
+                toggle("Use Android for active calls","DEV fallback • incoming calls still use NEXORA; turn off for the chip test","dev_system_calls",false)
+                add(label("Real call only. Keep the NEXORA call tile visible and the Android chip visible. Turn off Use Android for active calls before testing. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
                 add(label(DevCallChipProbe.report,13f,white))
                 button("Test system call chip","Temporarily hide the original chip • Shizuku required"){
                     DevCallChipProbe.start(applicationContext)
