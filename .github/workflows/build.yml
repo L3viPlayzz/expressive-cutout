@@ -5,6 +5,8 @@ on:
   pull_request:
     branches: [nexora-momentum]
   workflow_dispatch:
+permissions:
+  contents: read
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -23,6 +25,8 @@ jobs:
             folder: developer
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

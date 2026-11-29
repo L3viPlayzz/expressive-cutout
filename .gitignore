@@ -28,3 +28,11 @@ google-services.json
 .opencode/
 ExpressiveCutout-v*.apk
 fastlane/.env
+
+# Private signing and credential material
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
+!.env.example

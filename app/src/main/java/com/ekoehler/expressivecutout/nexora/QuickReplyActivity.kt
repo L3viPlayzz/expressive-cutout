@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import android.text.InputFilter
@@ -84,6 +85,7 @@ class QuickReplyActivity:ComponentActivity(){
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if(Build.VERSION.SDK_INT>=31)window.setHideOverlayWindows(true)
         val chosen=QuickReply.take(intent.getLongExtra("offer",-1L))
         if(savedInstanceState!=null || !QuickReply.allowed(this)){finish();return}
         if(chosen==null || !CutoutNotificationListenerService.replyStillValid(chosen)){finish();return}
@@ -104,12 +106,13 @@ class QuickReplyActivity:ComponentActivity(){
             filters=arrayOf(InputFilter.LengthFilter(QuickReplyPolicy.MAX_CHARS))
             imeOptions=EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
             isSaveEnabled=false;importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+            filterTouchesWhenObscured=true
         }
         input=editor
         root.addView(editor,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
         val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END}
         val cancel=Button(this).apply{text=tr("Cancel");isAllCaps=false;setOnClickListener{finish()}}
-        val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false}
+        val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
         actions.addView(cancel);actions.addView(send);root.addView(actions)
         editor.doAfterTextChanged{send.isEnabled=!sending && QuickReplyPolicy.validText(it?.toString().orEmpty())}
         send.setOnClickListener{
