@@ -24,8 +24,8 @@ android {
         applicationId = "com.nexora.island"
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.3.0-rc8"
+        versionCode = 19
+        versionName = "1.3.0-rc9"
     }
 
 	signingConfigs {

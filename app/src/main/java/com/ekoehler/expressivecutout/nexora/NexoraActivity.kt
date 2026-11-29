@@ -3,6 +3,7 @@ package com.ekoehler.expressivecutout.nexora
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.ekoehler.expressivecutout.BuildConfig
+import com.ekoehler.expressivecutout.R
 import com.ekoehler.expressivecutout.notifications.TestCaller
 import com.ekoehler.expressivecutout.notifications.TestNotifier
 import android.content.Intent
@@ -39,11 +40,18 @@ class NexoraActivity : ComponentActivity() {
         }
     }
     private val blue = Color.rgb(99,202,255)
-    private val violet = Color.rgb(181,151,255)
+    private val violet = if(BuildConfig.NEXORA_DEV)Color.rgb(117,217,255) else Color.rgb(185,165,239)
     private val white = Color.WHITE
     private val muted = Color.rgb(166,173,190)
     private val prefs by lazy { getSharedPreferences("nexora", Context.MODE_PRIVATE) }
     private lateinit var content: LinearLayout
+    private var homeStatusTitle:TextView?=null
+    private fun homeStatus():String=when{
+        !CutoutAccessibilityService.bound.value || !CutoutNotificationListenerService.bound.value->"Finish setup"
+        !prefs.getBoolean("enabled",!isDev)->"Island paused"
+        prefs.getBoolean("focus_mode",false)->"Focus mode active"
+        else->"Island ready"
+    }
     private var calibrating = false
     private var calibrationMode = 1
     private var page = "home"
@@ -78,8 +86,30 @@ class NexoraActivity : ComponentActivity() {
     private val mainScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()+kotlinx.coroutines.Dispatchers.Main.immediate)
     private fun dp(v:Int) = (v*resources.displayMetrics.density).toInt()
     private fun surface(c:Int,r:Int=22)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat()}
+    private fun feedback(background:android.graphics.drawable.Drawable)=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf((violet and 0x00FFFFFF) or 0x24000000),background,null)
+    private fun brandHeader(title:String,subtitle:String){
+        val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL}
+        val icon=ImageView(this).apply{setImageResource(R.mipmap.ic_launcher);scaleType=ImageView.ScaleType.FIT_CENTER;importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO}
+        row.addView(icon,LinearLayout.LayoutParams(dp(64),dp(64)).apply{marginEnd=dp(12)})
+        val words=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        words.addView(label(title,27f,white,true).apply{letterSpacing=.055f})
+        words.addView(label(subtitle,11f,violet,true).apply{letterSpacing=.035f})
+        row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
+        add(row,24)
+    }
+    private fun configureLaunch(){
+        // Native launch surface only. No splash activity, sleep, bitmap or artificial dwell.
+        window.setBackgroundDrawableResource(android.R.color.black)
+        if(android.os.Build.VERSION.SDK_INT>=31){
+            splashScreen.setOnExitAnimationListener{view->
+                if(isFinishing || isDestroyed || prefs.getBoolean("reduce_motion",false) || !android.animation.ValueAnimator.areAnimatorsEnabled())view.remove()
+                else view.animate().alpha(0f).setDuration(140L).withEndAction{view.remove()}.start()
+            }
+        }
+    }
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
+        configureLaunch()
         onBackPressedDispatcher.addCallback(this,navigationBack)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
         androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=false;isAppearanceLightNavigationBars=false}
@@ -116,6 +146,7 @@ class NexoraActivity : ComponentActivity() {
     }
     override fun onDestroy(){
         NexoraCalibration.mode.value=0
+        homeStatusTitle=null
         stopBenchmark()
         grantAfterConsent=false
         statusJob?.cancel()
@@ -128,13 +159,13 @@ class NexoraActivity : ComponentActivity() {
     private fun add(v:View, gap:Int=10){content.addView(v,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(gap)})}
     private fun heading(s:String){add(label(s,12f,violet,true),8)}
     private fun button(title:String,sub:String,action:()->Unit){
-        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(16));background=surface(Color.rgb(19,21,30));isClickable=true;isFocusable=true;setOnClickListener{action()}}
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(16));background=feedback(surface(Color.rgb(19,21,30)));isClickable=true;isFocusable=true;minimumHeight=dp(56);setOnClickListener{action()}}
         box.addView(label(title,17f,white,true));box.addView(label(sub,13f,muted));add(box)
     }
     private fun toggle(title:String,sub:String,key:String,default:Boolean=true){
         val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(18),dp(14),dp(18),dp(14));background=surface(Color.rgb(19,21,30))}
         val text=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;addView(label(title,16f,white,true));addView(label(sub,12f,muted))}
-        row.addView(text,LinearLayout.LayoutParams(0,-2,1f));row.addView(Switch(this).apply{isChecked=prefs.getBoolean(key,default);contentDescription=title;thumbTintList=android.content.res.ColorStateList.valueOf(white);trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(0xFF437DB7.toInt(),0xFF444752.toInt()));setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean(key,checked).apply()}});add(row)
+        row.addView(text,LinearLayout.LayoutParams(0,-2,1f));row.addView(Switch(this).apply{isChecked=prefs.getBoolean(key,default);contentDescription=title;thumbTintList=android.content.res.ColorStateList.valueOf(white);trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(if(isDev)0xFF427A96.toInt() else 0xFF7560B1.toInt(),0xFF444752.toInt()));setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean(key,checked).apply();if(page=="home" && key in setOf("enabled","focus_mode"))homeStatusTitle?.text=homeStatus()}});add(row)
     }
     private fun open(action:String){runCatching{startActivity(Intent(action))}.onFailure{Toast.makeText(this,"Settings unavailable",Toast.LENGTH_SHORT).show()}}
     private fun preview(type:SystemEventType,level:Int?=null){
@@ -234,16 +265,17 @@ class NexoraActivity : ComponentActivity() {
             }.show()
     }
     private fun pageFrame(title:String,subtitle:String){
+        homeStatusTitle=null
         pageEpoch++
         val scroll=ScrollView(this).apply{setBackgroundColor(Color.BLACK);isFillViewport=true;clipToPadding=false}
         content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(24),dp(20),dp(32))}
         scroll.addView(content);attachPage(scroll)
         if(page!="home"){
-            val back=label("‹  NEXORA",15f,blue,true).apply{setPadding(0,dp(8),0,dp(12));isClickable=true;setOnClickListener{go("home")}}
+            val back=label("‹  NEXORA",15f,violet,true).apply{setPadding(0,dp(8),0,dp(12));minimumHeight=dp(48);gravity=android.view.Gravity.CENTER_VERTICAL;isClickable=true;isFocusable=true;contentDescription="Back to NEXORA home";setOnClickListener{go("home")}}
             add(back,6)
         }
-        add(label(title,30f,white,true),5)
-        add(label(subtitle,14f,muted),22)
+        if(page=="home")brandHeader(title,subtitle)
+        else {add(label(title,30f,white,true),5);add(label(subtitle,14f,muted),22)}
     }
     private fun postTest(action:()->Unit){
         if(!isDev)return
@@ -329,9 +361,10 @@ class NexoraActivity : ComponentActivity() {
                 pageFrame(if(isDev)"NEXORA DEV" else "NEXORA",if(isDev)"BEYOND THE ISLAND • DEVELOPER EDITION" else "BEYOND THE ISLAND")
                 val status=LinearLayout(this).apply{
                     orientation=LinearLayout.VERTICAL
-                    background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(0xFF152438.toInt(),0xFF201A35.toInt())).apply{cornerRadius=dp(25).toFloat()}
+                    background=feedback(GradientDrawable(GradientDrawable.Orientation.TL_BR,if(isDev)intArrayOf(0xFF10232F.toInt(),0xFF101820.toInt())else intArrayOf(0xFF1D172B.toInt(),0xFF14111C.toInt())).apply{cornerRadius=dp(25).toFloat()})
+                    isClickable=true;isFocusable=true
                     setPadding(dp(20),dp(20),dp(20),dp(20))
-                    addView(label(if(CutoutAccessibilityService.bound.value && CutoutNotificationListenerService.bound.value)"Island ready" else "Finish setup",23f,white,true))
+                    addView(label(homeStatus(),23f,white,true).also{homeStatusTitle=it})
                     addView(label("Invisible at rest. Alive when it matters.",13f,muted))
                     addView(label(if(CutoutAccessibilityService.bound.value)"●  Overlay connected" else "○  Overlay not connected",13f,if(CutoutAccessibilityService.bound.value)0xFF59EBA4.toInt() else white))
                     addView(label(if(CutoutNotificationListenerService.bound.value)"●  Notifications connected" else "○  Notifications not connected",13f,if(CutoutNotificationListenerService.bound.value)0xFF59EBA4.toInt() else white))
@@ -659,6 +692,7 @@ class NexoraActivity : ComponentActivity() {
             }
             "about"->{
                 pageFrame(if(isDev)"About NEXORA Dev" else "About NEXORA",BuildConfig.VERSION_NAME+" • Beyond the Island")
+                add(ImageView(this).apply{setImageResource(R.mipmap.ic_launcher);scaleType=ImageView.ScaleType.FIT_CENTER;adjustViewBounds=true;maxHeight=dp(96);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},14)
                 add(label("Independent Canvas interface, powered by Android media sessions, notification access and accessibility. No network permission.",15f,muted))
                 add(label("NEXORA • Developed by L3viPlayzz",13f,muted))
                 button("Open-source licenses","GPL-3.0 • Copyright, credits and source code"){go("licenses")}

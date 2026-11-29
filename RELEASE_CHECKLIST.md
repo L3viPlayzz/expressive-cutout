@@ -33,3 +33,10 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Confirm app exclusion, Focus mode, ranking updates, album-art fallback and reduced-motion playback progress.
 - Verify memory and CPU with screen-off/idle and active playback, compare Lite/Balanced/Ultra under repeatable conditions. Benchmark cadence is relative to requested effect cadence, not physical GPU FPS.
 - Test real devices, especially Android 10 low-RAM/custom ROM, status bar touch clearance and Pixel fixed-host regression before release.
+
+## RC9 brand identity acceptance
+- Adaptive launcher icons: Consumer violet, DEV cyan with distinct monochrome detail; test round, squircle and themed launchers.
+- Native launch window on Android 10–11 and Android 12+; no extra splash screen or deliberate delay. Check cold/warm starts and reduced motion.
+- Home header, edition identity, pause/focus status, touch feedback, small displays and font scaling.
+- Keep the overlay renderer, profile policy, services and edition permissions unchanged from RC8.
+- Continue planned music, communication, setup/localization and performance validation in RC10–RC13 before final release decision.

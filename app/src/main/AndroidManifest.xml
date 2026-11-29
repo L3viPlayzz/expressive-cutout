@@ -51,7 +51,7 @@
             android:name=".nexora.NexoraActivity"
             android:exported="true"
             android:label="${nexoraLabel}"
-            android:theme="@style/Theme.ExpressiveCutout">
+            android:theme="@style/Theme.Nexora.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
