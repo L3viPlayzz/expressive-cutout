@@ -55,6 +55,26 @@ class NexoraActivity : ComponentActivity() {
     private var calibrating = false
     private var calibrationMode = 1
     private var page = "home"
+    private var languageSelection=NexoraLanguage.SYSTEM
+    private var firstLanguage=false
+    private fun tr(value:String)=NexoraLanguage.text(this,value)
+    private fun selectLanguage(){
+        firstLanguage=NexoraLanguage.chosen(this)==null
+        languageSelection=NexoraLanguage.chosen(this) ?: NexoraLanguage.SYSTEM
+        page="language";drawPage()
+    }
+    private fun drawLanguage(){
+        pageFrame("Choose your language","Change language at any time in Settings.")
+        val options=listOf(NexoraLanguage.SYSTEM)+NexoraLanguage.tags
+        val group=RadioGroup(this).apply{orientation=RadioGroup.VERTICAL}
+        options.forEach{tag->
+            val row=RadioButton(this).apply{id=View.generateViewId();text=if(tag==NexoraLanguage.SYSTEM)tr("System language")+" • "+NexoraLanguage.name(NexoraLanguage.systemTag()) else NexoraLanguage.name(tag);setTextColor(white);textSize=16f;minHeight=dp(48);isChecked=tag==languageSelection;setOnClickListener{languageSelection=tag}}
+            group.addView(row);if(tag==languageSelection)group.check(row.id)
+        }
+        add(group,12)
+        add(label(tr("Some advanced text is available in English only."),13f,muted))
+        button("Continue",""){NexoraLanguage.select(this,languageSelection);SmartSetup.apply(this);page=if(firstLanguage)"access" else "home";firstLanguage=false;drawPage()}
+    }
     private var granting=false
     private var grantAfterConsent=false
     private var grantSummary:String?=null
@@ -67,8 +87,8 @@ class NexoraActivity : ComponentActivity() {
     private fun stopBenchmark(){benchmarkJob?.cancel();benchmarkJob=null;if(NexoraBenchmark.running){NexoraBenchmark.cancel();NexoraDiagnostics.reset(false);NexoraCalibration.requests.tryEmit("demo_clear")}}
     private fun runBenchmark(){
         if(!isDev || NexoraBenchmark.running)return
-        if(OnCallBus.state.value!=null){Toast.makeText(this,"End the call before benchmarking",Toast.LENGTH_SHORT).show();return}
-        if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false) || prefs.getBoolean("focus_mode",false) || prefs.getBoolean("reduce_motion",false)){Toast.makeText(this,"Enable Island, disable Focus and Reduced motion first",Toast.LENGTH_LONG).show();return}
+        if(OnCallBus.state.value!=null){Toast.makeText(this,tr("End the call before benchmarking"),Toast.LENGTH_SHORT).show();return}
+        if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false) || prefs.getBoolean("focus_mode",false) || prefs.getBoolean("reduce_motion",false)){Toast.makeText(this,tr("Enable Island, disable Focus and Reduced motion first"),Toast.LENGTH_LONG).show();return}
         sequenceJob?.cancel();benchmarkResult=null;NexoraDiagnostics.reset(true);NexoraBenchmark.start(pssMiB());drawPage()
         benchmarkJob=mainScope.launch{
             try {
@@ -113,7 +133,10 @@ class NexoraActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this,navigationBack)
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
         androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=false;isAppearanceLightNavigationBars=false}
-        page=savedInstanceState?.getString("page") ?: "home"
+        firstLanguage=NexoraLanguage.chosen(this)==null
+        languageSelection=savedInstanceState?.getString("languageSelection") ?: NexoraLanguage.chosen(this) ?: NexoraLanguage.SYSTEM
+        page=if(firstLanguage)"language" else savedInstanceState?.getString("page") ?: "home"
+        if(!firstLanguage)SmartSetup.apply(this)
         if(!isDev && page in setOf("lab","statusbar"))page="home"
         if(isDev && !prefs.contains("enabled"))prefs.edit().putBoolean("enabled",false).apply()
         calibrating=savedInstanceState?.getBoolean("calibrating") ?: false
@@ -129,13 +152,13 @@ class NexoraActivity : ComponentActivity() {
         }
     }
     override fun onSaveInstanceState(outState:Bundle){
-        outState.putString("page",page);outState.putBoolean("calibrating",calibrating);outState.putInt("calibrationMode",calibrationMode)
+        outState.putString("languageSelection",languageSelection);outState.putString("page",page);outState.putBoolean("calibrating",calibrating);outState.putInt("calibrationMode",calibrationMode)
         super.onSaveInstanceState(outState)
     }
     override fun onResume(){
         super.onResume()
         if(isDev)ShizukuState.refresh()
-        if(Permissions.isNotificationAccessGranted(this) && !CutoutNotificationListenerService.bound.value)CutoutNotificationListenerService.requestRebind(this)
+        if(page!="language")SmartSetup.recover(this)
         if(calibrating) drawCalibration() else drawPage()
     }
     override fun onPause(){
@@ -157,19 +180,19 @@ class NexoraActivity : ComponentActivity() {
         text=value;textSize=size;setTextColor(color);if(bold)typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
     }
     private fun add(v:View, gap:Int=10){content.addView(v,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(gap)})}
-    private fun heading(s:String){add(label(s,12f,violet,true),8)}
+    private fun heading(s:String){add(label(tr(s),12f,violet,true),8)}
     private fun button(title:String,sub:String,action:()->Unit){
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(16));background=feedback(surface(Color.rgb(19,21,30)));isClickable=true;isFocusable=true;minimumHeight=dp(56);setOnClickListener{action()}}
-        box.addView(label(title,17f,white,true));box.addView(label(sub,13f,muted));add(box)
+        box.addView(label(tr(title),17f,white,true));if(sub.isNotBlank())box.addView(label(tr(sub),13f,muted));add(box)
     }
     private fun toggle(title:String,sub:String,key:String,default:Boolean=true){
         val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(18),dp(14),dp(18),dp(14));background=surface(Color.rgb(19,21,30))}
-        val text=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;addView(label(title,16f,white,true));addView(label(sub,12f,muted))}
-        row.addView(text,LinearLayout.LayoutParams(0,-2,1f));row.addView(Switch(this).apply{isChecked=prefs.getBoolean(key,default);contentDescription=title;thumbTintList=android.content.res.ColorStateList.valueOf(white);trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(if(isDev)0xFF427A96.toInt() else 0xFF7560B1.toInt(),0xFF444752.toInt()));setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean(key,checked).apply();if(page=="home" && key in setOf("enabled","focus_mode"))homeStatusTitle?.text=homeStatus()}});add(row)
+        val text=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;addView(label(tr(title),16f,white,true));addView(label(tr(sub),12f,muted))}
+        row.addView(text,LinearLayout.LayoutParams(0,-2,1f));row.addView(Switch(this).apply{isChecked=prefs.getBoolean(key,default);contentDescription=tr(title);thumbTintList=android.content.res.ColorStateList.valueOf(white);trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(if(isDev)0xFF427A96.toInt() else 0xFF7560B1.toInt(),0xFF444752.toInt()));setOnCheckedChangeListener{_,checked->prefs.edit().putBoolean(key,checked).apply();if(page=="home" && key in setOf("enabled","focus_mode"))homeStatusTitle?.text=tr(homeStatus())}});add(row)
     }
-    private fun open(action:String){runCatching{startActivity(Intent(action))}.onFailure{Toast.makeText(this,"Settings unavailable",Toast.LENGTH_SHORT).show()}}
+    private fun open(action:String){runCatching{startActivity(Intent(action))}.onFailure{Toast.makeText(this,tr("Settings unavailable"),Toast.LENGTH_SHORT).show()}}
     private fun preview(type:SystemEventType,level:Int?=null){
-        if(!CutoutAccessibilityService.bound.value){Toast.makeText(this,"Enable NEXORA accessibility first",Toast.LENGTH_LONG).show();return}
+        if(!CutoutAccessibilityService.bound.value){Toast.makeText(this,tr("Enable NEXORA accessibility first"),Toast.LENGTH_LONG).show();return}
         IslandEventBus.emit(CutoutSignal.System(type,level))
     }
     private fun exitCalibration(){
@@ -185,7 +208,7 @@ class NexoraActivity : ComponentActivity() {
             background=surface(Color.rgb(19,21,30))
         }
         val initial=prefs.getInt(key,default).coerceIn(low,high)
-        val caption=label("$title  •  $initial$unit",15f,white,true)
+        val caption=label("${tr(title)}  •  $initial$unit",15f,white,true)
         section.addView(caption)
         val slider=SeekBar(this).apply{
             this.max=high-low
@@ -196,7 +219,7 @@ class NexoraActivity : ComponentActivity() {
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                 override fun onProgressChanged(bar:SeekBar?,progress:Int,fromUser:Boolean){
                     val value=progress+low
-                    caption.text="$title  •  $value$unit"
+                    caption.text="${tr(title)}  •  $value$unit"
                     if(fromUser)prefs.edit().putInt(key,value).apply()
                 }
                 override fun onStartTrackingTouch(bar:SeekBar?)=Unit
@@ -214,16 +237,16 @@ class NexoraActivity : ComponentActivity() {
         }
         scroll.addView(content);attachPage(scroll)
         NexoraCalibration.mode.value=calibrationMode
-        add(label("Size & position",27f,white,true),8)
-        add(label("LIVE PREVIEW",12f,violet,true),8)
-        add(label("Adjust the actual island above. Changes are saved automatically.",14f,muted),14)
+        add(label(tr("Size & position"),27f,white,true),8)
+        add(label(tr("LIVE PREVIEW"),12f,violet,true),8)
+        add(label(tr("Adjust the actual island above. Changes are saved automatically."),14f,muted),14)
         if(!CutoutAccessibilityService.bound.value){
             button("Enable accessibility","Required to see the real island preview"){discloseAccess(true)}
         }
         val modes=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
         listOf("Compact","Expanded","Charging").forEachIndexed{i,name->
             val b=Button(this).apply{
-                text=name;isAllCaps=false;textSize=12f
+                text=tr(name);isAllCaps=false;textSize=12f
                 setTextColor(if(calibrationMode==i+1)Color.BLACK else white)
                 background=surface(if(calibrationMode==i+1)blue else Color.rgb(29,32,42),16)
                 setOnClickListener{calibrationMode=i+1;drawCalibration()}
@@ -239,7 +262,7 @@ class NexoraActivity : ComponentActivity() {
         add(label("Minimum safe height on this display: ${cameraMin} dp",12f,muted),8)
         adjustment("Horizontal offset","island_x",-24,24,0," dp")
         adjustment("Vertical offset","island_y_v2",-10,10,0," dp")
-        add(label("Height now adjusts the capsule itself. Camera clearance can limit the smallest height and offsets.",12f,muted))
+        add(label(tr("Height now adjusts the capsule itself. Camera clearance can limit the smallest height and offsets."),12f,muted))
         button("Reset to default","Restore the approved proportions"){
             prefs.edit().remove("island_width").remove("island_height").remove("island_height_v2").remove("island_x").remove("island_y").remove("island_y_v2").apply()
             drawCalibration()
@@ -248,7 +271,7 @@ class NexoraActivity : ComponentActivity() {
     }
     private fun go(target:String){sequenceJob?.cancel();stopBenchmark();page=if(target=="lab" && !isDev)"home" else target;drawPage()}
     private fun attachPage(scroll:ScrollView){
-        navigationBack.isEnabled=calibrating || page!="home"
+        navigationBack.isEnabled=calibrating || (page!="home" && !firstLanguage)
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll){view,insets->
             val safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
             view.setPadding(safe.left,safe.top,safe.right,safe.bottom)
@@ -259,8 +282,8 @@ class NexoraActivity : ComponentActivity() {
     }
     private fun discloseAccess(accessibility:Boolean){
         val message=if(accessibility) "NEXORA uses Android Accessibility to draw the island above other apps and identify the foreground app by its package name, so it can avoid duplicate controls. It does not retrieve screen content or type on your behalf. This can operate while other apps are open. Data is processed on your device." else "NEXORA reads notification titles, message content, app identity and available notification actions to display live activities and its inbox, including when you are using other apps. Notification and media information stays on your device. You can turn access off at any time in Android settings."
-        android.app.AlertDialog.Builder(this).setTitle(if(accessibility)"Accessibility access" else "Notification access").setMessage(message)
-            .setNegativeButton("Not now",null).setPositiveButton("Agree & open settings"){_,_->
+        android.app.AlertDialog.Builder(this).setTitle(tr(if(accessibility)"Accessibility access" else "Notification access")).setMessage(tr(message))
+            .setNegativeButton(tr("Not now"),null).setPositiveButton(tr("Agree & open settings")){_,_->
                 if(accessibility)Permissions.openAccessibilitySettings(this)else Permissions.openNotificationAccessSettings(this)
             }.show()
     }
@@ -270,28 +293,28 @@ class NexoraActivity : ComponentActivity() {
         val scroll=ScrollView(this).apply{setBackgroundColor(Color.BLACK);isFillViewport=true;clipToPadding=false}
         content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(24),dp(20),dp(32))}
         scroll.addView(content);attachPage(scroll)
-        if(page!="home"){
-            val back=label("‹  NEXORA",15f,violet,true).apply{setPadding(0,dp(8),0,dp(12));minimumHeight=dp(48);gravity=android.view.Gravity.CENTER_VERTICAL;isClickable=true;isFocusable=true;contentDescription="Back to NEXORA home";setOnClickListener{go("home")}}
+        if(page!="home" && !firstLanguage){
+            val back=label(tr("‹  NEXORA"),15f,violet,true).apply{setPadding(0,dp(8),0,dp(12));minimumHeight=dp(48);gravity=android.view.Gravity.CENTER_VERTICAL;isClickable=true;isFocusable=true;contentDescription=tr("Back to NEXORA home");setOnClickListener{go("home")}}
             add(back,6)
         }
         if(page=="home")brandHeader(title,subtitle)
-        else {add(label(title,30f,white,true),5);add(label(subtitle,14f,muted),22)}
+        else {add(label(tr(title),30f,white,true),5);add(label(tr(subtitle),14f,muted),22)}
     }
     private fun postTest(action:()->Unit){
         if(!isDev)return
-        if(TestNotifier.canPost(this))action() else if(android.os.Build.VERSION.SDK_INT>=33){requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),602);Toast.makeText(this,"Grant permission and tap the test again",Toast.LENGTH_SHORT).show()}
+        if(TestNotifier.canPost(this))action() else if(android.os.Build.VERSION.SDK_INT>=33){requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),602);Toast.makeText(this,tr("Grant permission and tap the test again"),Toast.LENGTH_SHORT).show()}
     }
     private fun testCall(kind:TestCaller.Kind){
         if(!isDev || !CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false))return
         val call=OnCallBus.state.value
-        if(call!=null && call.packageName!=packageName){Toast.makeText(this,"A real call is active",Toast.LENGTH_SHORT).show();return}
+        if(call!=null && call.packageName!=packageName){Toast.makeText(this,tr("A real call is active"),Toast.LENGTH_SHORT).show();return}
         TestCaller.toggle(this,kind)
     }
     private fun requestIsland(kind:String){
         if(kind.startsWith("demo_") && !isDev)return
-        if(!CutoutAccessibilityService.bound.value){Toast.makeText(this,"Enable accessibility first",Toast.LENGTH_LONG).show();return}
-        if(kind.startsWith("demo_") && !prefs.getBoolean("enabled",!isDev)){Toast.makeText(this,"Enable NEXORA Island first",Toast.LENGTH_SHORT).show();return}
-        if(!NexoraCalibration.requests.tryEmit(kind))Toast.makeText(this,"Island busy; try again",Toast.LENGTH_SHORT).show()
+        if(!CutoutAccessibilityService.bound.value){Toast.makeText(this,tr("Enable accessibility first"),Toast.LENGTH_LONG).show();return}
+        if(kind.startsWith("demo_") && !prefs.getBoolean("enabled",!isDev)){Toast.makeText(this,tr("Enable NEXORA Island first"),Toast.LENGTH_SHORT).show();return}
+        if(!NexoraCalibration.requests.tryEmit(kind))Toast.makeText(this,tr("Island busy; try again"),Toast.LENGTH_SHORT).show()
     }
     private fun choice(title:String,key:String,choices:List<Pair<String,Int>>,default:Int){
         add(label(title,15f,white,true),7)
@@ -312,9 +335,9 @@ class NexoraActivity : ComponentActivity() {
         if(ShizukuState.status.value==ShizukuStatus.NOT_INSTALLED || ShizukuState.status.value==ShizukuStatus.NOT_RUNNING){
             Permissions.openShizuku(this);return
         }
-        android.app.AlertDialog.Builder(this).setTitle("Grant NEXORA permissions?")
+        android.app.AlertDialog.Builder(this).setTitle(tr("Grant NEXORA permissions?"))
             .setMessage("Allow Shizuku to enable NEXORA accessibility, notification access, battery exemption and phone state"+(if(isDev)" and optional test notifications" else "")+". Other apps and accessibility services will be kept. You can revoke grants in Android settings.")
-            .setNegativeButton("Cancel",null)
+            .setNegativeButton(tr("Cancel"),null)
             .setPositiveButton("Grant all"){_,_->
                 if(ShizukuState.status.value==ShizukuStatus.READY)grantAll()
                 else {grantAfterConsent=true;ShizukuState.requestPermission()}
@@ -357,6 +380,7 @@ class NexoraActivity : ComponentActivity() {
     private fun drawMenu(){page="home";drawPage()}
     private fun drawPage(){
         when(page){
+            "language"->drawLanguage()
             "home" -> {
                 pageFrame(if(isDev)"NEXORA DEV" else "NEXORA",if(isDev)"BEYOND THE ISLAND • DEVELOPER EDITION" else "BEYOND THE ISLAND")
                 val status=LinearLayout(this).apply{
@@ -364,8 +388,8 @@ class NexoraActivity : ComponentActivity() {
                     background=feedback(GradientDrawable(GradientDrawable.Orientation.TL_BR,if(isDev)intArrayOf(0xFF10232F.toInt(),0xFF101820.toInt())else intArrayOf(0xFF1D172B.toInt(),0xFF14111C.toInt())).apply{cornerRadius=dp(25).toFloat()})
                     isClickable=true;isFocusable=true
                     setPadding(dp(20),dp(20),dp(20),dp(20))
-                    addView(label(homeStatus(),23f,white,true).also{homeStatusTitle=it})
-                    addView(label("Invisible at rest. Alive when it matters.",13f,muted))
+                    addView(label(tr(homeStatus()),23f,white,true).also{homeStatusTitle=it})
+                    addView(label(tr("Invisible at rest. Alive when it matters."),13f,muted))
                     addView(label(if(CutoutAccessibilityService.bound.value)"●  Overlay connected" else "○  Overlay not connected",13f,if(CutoutAccessibilityService.bound.value)0xFF59EBA4.toInt() else white))
                     addView(label(if(CutoutNotificationListenerService.bound.value)"●  Notifications connected" else "○  Notifications not connected",13f,if(CutoutNotificationListenerService.bound.value)0xFF59EBA4.toInt() else white))
                     setOnClickListener{go("access")}
@@ -382,6 +406,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Gestures","Island touch preferences"){go("gestures")}
                 if(isDev){heading("DEVELOPER");button("Motion Lab","Simulated events, real test notifications and diagnostics"){go("lab")}}
                 heading("SYSTEM")
+                button("Language",NexoraLanguage.name(NexoraLanguage.current(this))){selectLanguage()}
                 button(if(isDev)"Setup & Shizuku" else "Setup","Permissions in one place"){go("access")}
                 if(isDev)button("Status bar","Optional Shizuku status bar controls"){go("statusbar")}
                 button("About","Version, credits and source code"){go("about")}
@@ -392,7 +417,7 @@ class NexoraActivity : ComponentActivity() {
                 heading("PROPORTIONS")
                 toggle("Floating fallback","Use a floating island below the status bar on phones without a compatible centered camera","floating_fallback")
                 button("Recommended • Pixel","Clean centered geometry, full motion and quiet notifications"){
-                    android.app.AlertDialog.Builder(this).setTitle("Apply recommended settings?").setMessage("Updates NEXORA appearance, motion, notification and activity preferences. Permissions and app exclusions stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
+                    android.app.AlertDialog.Builder(this).setTitle(tr("Apply recommended settings?")).setMessage("Updates NEXORA appearance, motion, notification and activity preferences. Permissions and app exclusions stay unchanged.").setNegativeButton(tr("Cancel"),null).setPositiveButton("Apply"){_,_->
                         prefs.edit().putInt("island_width",100).putInt("island_height_v2",28).putInt("island_x",0).putInt("island_y_v2",0)
                             .putBoolean("focus_mode",false).putBoolean("haptics",true).putBoolean("reduce_motion",false)
                             .putBoolean("music",true).putBoolean("hide_in_player",true).putBoolean("timers",true).putBoolean("events",true)
@@ -412,27 +437,27 @@ class NexoraActivity : ComponentActivity() {
             }
             "motion"->{
                 pageFrame("Motion","Beyond the Island • Momentum motion, camera-safe shared elements and signature effects.")
-                add(label("Native motion • 3 seconds expanded, 3 seconds compact. Incoming calls stay open.",14f,muted),14)
+                add(label(tr("Native motion • 3 seconds expanded, 3 seconds compact. Incoming calls stay open."),14f,muted),14)
                 toggle("Haptic touch","Subtle system feedback on island touches","haptics")
                 toggle("Reduced motion","Short transitions and static waveform","reduce_motion",false)
             }
             "lab"->{
                 if(!isDev){go("home");return}
                 pageFrame("Motion Lab","DEV ONLY • Local previews, no real calls or connection changes.")
-                add(label("Use only one NEXORA overlay at a time. Disable the consumer accessibility service while testing this edition.",13f,muted),14)
+                add(label(tr("Use only one NEXORA overlay at a time. Disable the consumer accessibility service while testing this edition."),13f,muted),14)
                 heading("ADAPTIVE PERFORMANCE")
                 val profileModes=arrayOf("auto","lite","balanced","ultra")
                 val profileNames=arrayOf("Automatic","Lite","Balanced","Ultra")
                 val profileIndex=profileModes.indexOf(prefs.getString("performance_override","auto")).coerceAtLeast(0)
                 button("Performance profile",profileNames[profileIndex]){
-                    android.app.AlertDialog.Builder(this).setTitle("Performance profile").setSingleChoiceItems(profileNames,profileIndex){dialog,index->prefs.edit().putString("performance_override",profileModes[index]).apply();dialog.dismiss();drawPage()}.setNegativeButton("Cancel",null).show()
+                    android.app.AlertDialog.Builder(this).setTitle(tr("Performance profile")).setSingleChoiceItems(profileNames,profileIndex){dialog,index->prefs.edit().putString("performance_override",profileModes[index]).apply();dialog.dismiss();drawPage()}.setNegativeButton(tr("Cancel"),null).show()
                 }
                 add(label(AdaptivePerformanceStatus.report,13f,muted),8)
                 button("Refresh performance report","Local hardware and runtime profile snapshot"){drawPage()}
                 button("Copy performance report","No message contents or device identifiers"){val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXORA performance",AdaptivePerformanceStatus.report))}
                 heading("NEXORA BENCHMARK")
                 if(NexoraBenchmark.running){
-                    add(label("Benchmark running • keep this screen open. No real notifications or connections are changed.",14f,muted))
+                    add(label(tr("Benchmark running • keep this screen open. No real notifications or connections are changed."),14f,muted))
                     button("Stop benchmark","Cancel without generating a score"){stopBenchmark();drawPage()}
                     return
                 }
@@ -454,7 +479,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Unlock • Fingerprint concept","DEV simulation only • no biometric detection"){requestIsland("demo_fingerprint")}
                 button("Music preview","Real size calibration with sample artwork"){calibrating=true;calibrationMode=2;drawCalibration()}
                 button("Rapid event sequence","Eight local events, 450 ms apart; stresses interrupted transitions"){
-                    if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,"Enable the Dev Island first",Toast.LENGTH_SHORT).show();return@button}
+                    if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,tr("Enable the Dev Island first"),Toast.LENGTH_SHORT).show();return@button}
                     sequenceJob?.cancel()
                     sequenceJob=mainScope.launch{
                         for(event in listOf("demo_message","demo_fast","demo_wifi","demo_bluetooth","demo_slow","demo_charge","demo_super","demo_unlock")){
@@ -463,7 +488,7 @@ class NexoraActivity : ComponentActivity() {
                     }
                 }
                 button("Showcase sequence","Four simulated wattages and unlock • full animation time"){
-                    if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,"Enable the Dev Island first",Toast.LENGTH_SHORT).show();return@button}
+                    if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,tr("Enable the Dev Island first"),Toast.LENGTH_SHORT).show();return@button}
                     sequenceJob?.cancel();sequenceJob=mainScope.launch{
                         for(event in listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_unlock")){requestIsland(event);delay(6800)}
                     }
@@ -475,7 +500,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Download progress","Exercise live progress"){postTest{TestNotifier.sendProgress(this)}}
                 heading("ADAPTIVE CALL • EXPERIMENTAL")
                 button("Active call mode",prefs.getString("active_call_mode","auto") ?: "auto"){go("activities")}
-                add(label("Real call only. Keep the NEXORA call tile visible and the Android chip visible. Select NEXORA for active calls before testing. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
+                add(label(tr("Real call only. Keep the NEXORA call tile visible and the Android chip visible. Select NEXORA for active calls before testing. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed."),13f,muted))
                 add(label(DevCallChipProbe.report,13f,white))
                 button("Test system call chip","Temporarily hide the original chip • Shizuku required"){
                     DevCallChipProbe.start(applicationContext)
@@ -496,7 +521,7 @@ class NexoraActivity : ComponentActivity() {
                 button("End simulated call","Does not end real calls"){if(OnCallBus.state.value?.packageName==packageName)TestCaller.end()}
                 heading("DIAGNOSTICS")
                 button(if(NexoraDiagnostics.enabled)"Stop frame sampling" else "Start frame sampling","Actual overlay draw intervals; not GPU presentation FPS"){
-                    if(NexoraDiagnostics.enabled){val report=NexoraDiagnostics.summary();val log=NexoraDiagnostics.log();NexoraDiagnostics.reset(false);android.app.AlertDialog.Builder(this).setTitle("Motion report").setMessage(report+"\\n"+log).setPositiveButton("OK",null).show();drawPage()}
+                    if(NexoraDiagnostics.enabled){val report=NexoraDiagnostics.summary();val log=NexoraDiagnostics.log();NexoraDiagnostics.reset(false);android.app.AlertDialog.Builder(this).setTitle(tr("Motion report")).setMessage(report+"\\n"+log).setPositiveButton(tr("OK"),null).show();drawPage()}
                     else {NexoraDiagnostics.reset(true);drawPage()}
                 }
                 if(NexoraDiagnostics.enabled){add(label(NexoraDiagnostics.summary(),13f,muted),4);add(label(NexoraDiagnostics.log(),12f,muted),8)}
@@ -527,10 +552,10 @@ class NexoraActivity : ComponentActivity() {
                 val callLabels=arrayOf("Automatic","NEXORA","System")
                 val callMode=prefs.getString("active_call_mode","auto") ?: "auto"
                 button("Active calls",callLabels[callModes.indexOf(callMode).coerceAtLeast(0)]){
-                    android.app.AlertDialog.Builder(this).setTitle("Active calls").setSingleChoiceItems(callLabels,callModes.indexOf(callMode).coerceAtLeast(0)){dialog,index->prefs.edit().putString("active_call_mode",callModes[index]).apply();dialog.dismiss();drawPage()}.setNegativeButton("Cancel",null).show()
+                    android.app.AlertDialog.Builder(this).setTitle(tr("Active calls")).setSingleChoiceItems(callLabels,callModes.indexOf(callMode).coerceAtLeast(0)){dialog,index->prefs.edit().putString("active_call_mode",callModes[index]).apply();dialog.dismiss();drawPage()}.setNegativeButton(tr("Cancel"),null).show()
                 }
                 toggle("Hide active call in dialer","Keep the full phone app unobstructed; incoming calls still get priority","hide_in_dialer")
-                add(label("Incoming calls always get priority. Supported answer and decline actions stay available until the dialer confirms the call state.",14f,muted))
+                add(label(tr("Incoming calls always get priority. Supported answer and decline actions stay available until the dialer confirms the call state."),14f,muted))
             }
             "notifications"->{
                 pageFrame("Notifications","Your messages stay in the Android notification shade.")
@@ -545,7 +570,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Open inbox","Browse active notifications on the real island"){requestIsland("inbox")}
                 button("Notification list","View and open active notifications in NEXORA"){go("inbox")}
                 button("Apps & exclusions","Choose which apps may appear"){go("apps")}
-                add(label("Lock screen message contents stay private. Android heads-up alerts remain enabled unless you explicitly change the Status bar settings.",13f,muted))
+                add(label(tr("Lock screen message contents stay private. Android heads-up alerts remain enabled unless you explicitly change the Status bar settings."),13f,muted))
             }
             "apps"->{
                 pageFrame("Apps & exclusions","Turn off notifications and music for individual apps.")
@@ -594,7 +619,7 @@ class NexoraActivity : ComponentActivity() {
                     val mutedApps=com.ekoehler.expressivecutout.data.AppPreferences(this@NexoraActivity).disabledPackages.first()
                     if(page!="inbox" || pageEpoch!=epoch || isFinishing || isDestroyed)return@launch
                     val items=if(prefs.getBoolean("notifications",true) && prefs.getBoolean("inbox",true) && !prefs.getBoolean("focus_mode",false))NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (prefs.getBoolean("silent_notifications",true) || !it.silent)}else emptyList()
-                    if(items.isEmpty())add(label("No active eligible notifications",14f,muted))
+                    if(items.isEmpty())add(label(tr("No active eligible notifications"),14f,muted))
                     items.forEach{item->
                         button(if(prefs.getBoolean("message_text",true))item.title.ifBlank{item.appName}else item.appName,item.appName){
                             CutoutNotificationListenerService.openFromInbox(item.key,this@NexoraActivity,item.packageName)
@@ -607,7 +632,7 @@ class NexoraActivity : ComponentActivity() {
             "notch"->{
                 pageFrame("Notification Inbox","Tap the camera or floating indicator once to view active notifications in the island.")
                 toggle("Tap camera to open inbox","Available while the phone is awake and unlocked","notch_inbox")
-                add(label("Swipe a temporary island notification away without clearing it from Android. Tap the camera again to revisit active notifications. No additional camera gestures.",14f,muted))
+                add(label(tr("Swipe a temporary island notification away without clearing it from Android. Tap the camera again to revisit active notifications. No additional camera gestures."),14f,muted))
             }
             "gestures"->{
                 pageFrame("Gestures & controls","Stay in control without opening another app.")
@@ -616,7 +641,7 @@ class NexoraActivity : ComponentActivity() {
                 toggle("Swipe up","Dismiss the temporary island view","swipe_close")
                 toggle("Swipe down","Open Android notifications from the compact island","swipe_shade")
                 heading("TOUCH")
-                add(label("Tap the camera opening for the notification inbox. Scroll vertically; tap a notification to open its app. Tap outside the camera area to expand a live activity. Incoming calls override navigation gestures until answered or declined.",14f,muted))
+                add(label(tr("Tap the camera opening for the notification inbox. Scroll vertically; tap a notification to open its app. Tap outside the camera area to expand a live activity. Incoming calls override navigation gestures until answered or declined."),14f,muted))
             }
             "access"->{
                 pageFrame(if(isDev)"Setup & Shizuku" else "Setup","Grant the permissions needed for NEXORA.")
@@ -624,13 +649,20 @@ class NexoraActivity : ComponentActivity() {
                 button("Shizuku",ShizukuState.status.value.name.replace('_',' ')){
                     if(ShizukuState.status.value==ShizukuStatus.PERMISSION_REQUIRED)ShizukuState.requestPermission()
                     else if(ShizukuState.status.value!=ShizukuStatus.READY)Permissions.openShizuku(this)
-                    else Toast.makeText(this,"Shizuku connected",Toast.LENGTH_SHORT).show()
+                    else Toast.makeText(this,tr("Shizuku connected"),Toast.LENGTH_SHORT).show()
                 }
                 button(if(granting)"Applying permissions…" else "Grant all with Shizuku",if(granting)"Checking Android permissions" else "Accessibility, notifications, battery exemption, phone state"+(if(isDev)" and test alerts" else "")){
                     if(!granting)confirmGrantAll()
                 }
                 grantSummary?.let{add(label(it,14f,muted),12)}
                 }
+                heading("Smart Setup")
+                add(label(tr(SmartSetup.geometryLabel(this))+" • "+tr("Automatic"),14f,white,true))
+                button("Recommended settings","Apply recommended geometry without changing permissions or other settings."){
+                    android.app.AlertDialog.Builder(this).setTitle(tr("Recommended settings")).setMessage(tr("Apply recommended geometry without changing permissions or other settings.")).setNegativeButton(tr("Cancel"),null).setPositiveButton(tr("Apply")){_,_->SmartSetup.apply(this,true);drawPage()}.show()
+                }
+                add(label(tr("No permissions are granted automatically."),13f,muted))
+                button("Smart Recovery","Reconnect notification service if already permitted."){SmartSetup.recover(this);drawPage()}
                 heading("INDIVIDUAL PERMISSIONS")
                 button("Accessibility overlay",if(Permissions.isAccessibilityGranted(this))"Granted"+if(CutoutAccessibilityService.bound.value)" • connected" else " • waiting for service" else "Not granted"){discloseAccess(true)}
                 button("Notification access",if(Permissions.isNotificationAccessGranted(this))"Granted"+if(CutoutNotificationListenerService.bound.value)" • connected" else " • waiting for service" else "Not granted"){discloseAccess(false)}
@@ -648,9 +680,9 @@ class NexoraActivity : ComponentActivity() {
                 button("Wi-Fi network name",if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED)"Precise location granted • Android may still restrict background SSID access" else "Optional • Android requires location access to reveal the network name"){
                     requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION),604)
                 }
-                add(label("Only connection labels are used. No location tracking or background location permission. Names are shown when Android makes them available.",13f,muted))
-                button("Refresh status","Recheck actual Android grants"){if(isDev)ShizukuState.refresh();if(Permissions.isNotificationAccessGranted(this) && !CutoutNotificationListenerService.bound.value)CutoutNotificationListenerService.requestRebind(this);drawPage()}
-                if(isDev)add(label("Shizuku is optional. Android or device restrictions may block individual grants; these remain available above.",13f,muted))
+                add(label(tr("Only connection labels are used. No location tracking or background location permission. Names are shown when Android makes them available."),13f,muted))
+                button("Refresh status","Recheck actual Android grants"){if(isDev)ShizukuState.refresh();SmartSetup.recover(this);drawPage()}
+                if(isDev)add(label(tr("Shizuku is optional. Android or device restrictions may block individual grants; these remain available above."),13f,muted))
             }
             "statusbar"->{
                 pageFrame("Status bar","Optional Shizuku controls. System alerts are kept by default.")
@@ -672,7 +704,7 @@ class NexoraActivity : ComponentActivity() {
                                 text="Silence Android system alerts";setTextColor(white);isChecked=silent;setPadding(dp(8),dp(12),dp(8),dp(12))
                                 setOnCheckedChangeListener{_,checked->
                                     if(checked)android.app.AlertDialog.Builder(this@NexoraActivity)
-                                        .setTitle("Silence system alerts?")
+                                        .setTitle(tr("Silence system alerts?"))
                                         .setMessage("Android may suppress sounds or heads-up alerts globally, including apps excluded from NEXORA. Notifications remain in the shade. Enable only if you accept this.")
                                         .setNegativeButton("Cancel"){_,_->drawPage()}
                                         .setPositiveButton("Enable"){_,_->mainScope.launch{store.setSilenceAlerts(true);drawPage()}}.show()
@@ -680,20 +712,20 @@ class NexoraActivity : ComponentActivity() {
                                 }
                             }
                             add(sw)
-                            add(label("Auto hides selected status icons only when the island expands. Behavior varies by Android version.",13f,muted))
+                            add(label(tr("Auto hides selected status icons only when the island expands. Behavior varies by Android version."),13f,muted))
                         }
                     }
                 }
             }
             "privacy"->{
                 pageFrame("Privacy policy","NEXORA • On-device processing")
-                add(label("NEXORA uses accessibility for the overlay and foreground app identification, notification access for notifications and media, and optional permissions for connection names and call state. It has no Internet permission and does not send this information to a server. Preferences are stored locally. You can revoke permissions through Android settings or clear app data. DEV-only diagnostics and Shizuku experiments are optional.",14f,muted))
+                add(label(tr("NEXORA uses accessibility for the overlay and foreground app identification, notification access for notifications and media, and optional permissions for connection names and call state. It has no Internet permission and does not send this information to a server. Preferences are stored locally. You can revoke permissions through Android settings or clear app data. DEV-only diagnostics and Shizuku experiments are optional."),14f,muted))
                 button("Full privacy policy","Public source repository"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/blob/nexora-momentum/PRIVACY.md")))}
                 button("Back","About NEXORA"){go("about")}
             }
             "licenses"->{
                 pageFrame("Open-source licenses","Copyright and source code")
-                add(label("NEXORA includes modified code from Expressive Cutout by Evan Koehler and contributors. NEXORA modifications by L3viPlayzz. Distributed under GNU General Public License v3.0, without warranty.",14f,muted))
+                add(label(tr("NEXORA includes modified code from Expressive Cutout by Evan Koehler and contributors. NEXORA modifications by L3viPlayzz. Distributed under GNU General Public License v3.0, without warranty."),14f,muted))
                 button("NEXORA source code","Corresponding source and full GPL-3.0 license"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/tree/nexora-momentum")))}
                 button("Full license","GNU General Public License v3.0"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/blob/nexora-momentum/LICENSE")))}
                 button("Back","About NEXORA"){go("about")}
@@ -701,13 +733,13 @@ class NexoraActivity : ComponentActivity() {
             "about"->{
                 pageFrame(if(isDev)"About NEXORA Dev" else "About NEXORA",BuildConfig.VERSION_NAME+" • Beyond the Island")
                 add(ImageView(this).apply{setImageResource(R.mipmap.ic_launcher);scaleType=ImageView.ScaleType.FIT_CENTER;adjustViewBounds=true;maxHeight=dp(96);importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},14)
-                add(label("Independent Canvas interface, powered by Android media sessions, notification access and accessibility. No network permission.",15f,muted))
-                add(label("NEXORA • Developed by L3viPlayzz",13f,muted))
+                add(label(tr("Independent Canvas interface, powered by Android media sessions, notification access and accessibility. No network permission."),15f,muted))
+                add(label(tr("NEXORA • Developed by L3viPlayzz"),13f,muted))
                 button("Open-source licenses","GPL-3.0 • Copyright, credits and source code"){go("licenses")}
                 button("Privacy policy","How NEXORA handles information on your device"){go("privacy")}
                 button("User guide","Optional help and troubleshooting"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/blob/nexora-momentum/USER_GUIDE.md")))}}
                 button("Reset NEXORA preferences","Restore renderer settings; permissions are not removed"){
-                    android.app.AlertDialog.Builder(this).setTitle("Reset NEXORA?").setMessage("This restores the new renderer settings.").setNegativeButton("Cancel",null).setPositiveButton("Reset"){_,_->prefs.edit().clear().putBoolean("enabled",!isDev).apply();go("home")}.show()
+                    android.app.AlertDialog.Builder(this).setTitle(tr("Reset NEXORA?")).setMessage("This restores the new renderer settings.").setNegativeButton(tr("Cancel"),null).setPositiveButton("Reset"){_,_->prefs.edit().clear().putBoolean("enabled",!isDev).apply();go("home")}.show()
                 }
             }
         }

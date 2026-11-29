@@ -74,6 +74,7 @@ class QuickReplyActivity:ComponentActivity(){
     private var ticket:ReplyTicket?=null
     private var input:EditText?=null
     private var sending=false
+    private fun tr(value:String)=NexoraLanguage.text(this,value)
     private fun dp(value:Int)=(value*resources.displayMetrics.density+.5f).toInt()
     private fun label(value:String,size:Float,bold:Boolean=false)=TextView(this).apply{
         text=value;textSize=size;setTextColor(Color.WHITE)
@@ -94,9 +95,9 @@ class QuickReplyActivity:ComponentActivity(){
             isSaveEnabled=false
         }
         root.addView(label(chosen.appName,12f,true).apply{setTextColor(tone)})
-        root.addView(label(chosen.title?.take(100)?.takeIf{it.isNotBlank()} ?: "Reply to notification",18f,true))
+        root.addView(label(chosen.title?.take(100)?.takeIf{it.isNotBlank()} ?: tr("Reply to notification"),18f,true))
         val editor=EditText(this).apply{
-            hint="Write a reply";setTextColor(Color.WHITE);setHintTextColor(0xFFAAA5B4.toInt())
+            hint=tr("Write a reply");setTextColor(Color.WHITE);setHintTextColor(0xFFAAA5B4.toInt())
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines=2;maxLines=5
             filters=arrayOf(InputFilter.LengthFilter(QuickReplyPolicy.MAX_CHARS))
@@ -106,8 +107,8 @@ class QuickReplyActivity:ComponentActivity(){
         input=editor
         root.addView(editor,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
         val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END}
-        val cancel=Button(this).apply{text="Cancel";isAllCaps=false;setOnClickListener{finish()}}
-        val send=Button(this).apply{text="Send";isAllCaps=false;isEnabled=false}
+        val cancel=Button(this).apply{text=tr("Cancel");isAllCaps=false;setOnClickListener{finish()}}
+        val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false}
         actions.addView(cancel);actions.addView(send);root.addView(actions)
         editor.doAfterTextChanged{send.isEnabled=!sending && QuickReplyPolicy.validText(it?.toString().orEmpty())}
         send.setOnClickListener{
@@ -118,7 +119,7 @@ class QuickReplyActivity:ComponentActivity(){
                 val muted=runCatching{AppPreferences(applicationContext).disabledPackages.first()}.getOrNull()
                 if(isFinishing || isDestroyed)return@launch
                 if(muted==null || chosen.pkg in muted || !QuickReply.allowed(this@QuickReplyActivity)){
-                    Toast.makeText(this@QuickReplyActivity,"Reply unavailable",Toast.LENGTH_SHORT).show();finish();return@launch
+                    Toast.makeText(this@QuickReplyActivity,tr("Reply unavailable"),Toast.LENGTH_SHORT).show();finish();return@launch
                 }
                 if(CutoutNotificationListenerService.sendReply(chosen,value)){
                     editor.text?.clear()

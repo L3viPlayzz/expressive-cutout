@@ -52,3 +52,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Unsupported/immutable/authentication-required or multiple-input action: no Reply; no silent direct action dispatch. Test changed/reposted notification, removed key, user lock, permission revoke, muted app, disabled message previews, Focus mode, incoming call and screen rotation.
 - No draft restoration, clipboard use, auto-send, new permission or NEXORA server transfer. Verify composer dimming, keyboard fit on Android 10 low-RAM and recent Pixel, and secure screenshot behavior. Verify notification clear only affects explicitly shown clearable entries.
 - Preserve geometry, call priority, music seek and adaptive profiles. All automatic tests and lint required in both editions.
+
+## RC12 intelligent system acceptance
+- Fresh install and upgrade: language picker, system default, all ten offered languages, persisted choice, rotate/back, switch language and retain custom settings. Verify consent translations, text clipping and English fallback. This is partial localization; advanced untranslated strings and DEV diagnostics remain English. Review translations before release.
+- Centered camera and floating fallback, preserve previously set offsets/height/width; only explicit recommended reset replaces geometry. No automatic permission grants.
+- Notification service granted but disconnected: bounded rebind on app resume or manual retry; revoked access stays revoked. Accessibility service recovery remains Android-managed.

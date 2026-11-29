@@ -35,6 +35,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = service.getSharedPreferences("nexora", Context.MODE_PRIVATE)
+    private var language=NexoraLanguage.current(service)
+    private fun tr(value:String)=NexoraLanguage.text(service,value,language)
     private var density = service.resources.displayMetrics.density
     private val performance=AdaptivePerformance(service)
     private var floatingPlacement=false
@@ -204,7 +206,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(pct!=null)append("$pct%")
             if(!full && !paused){
                 if(isNotEmpty())append(" • ")
-                append(measuredWatts?.let{String.format(java.util.Locale.ROOT,"≈ %.1f W",it)} ?: "Measuring…")
+                append(measuredWatts?.let{String.format(java.util.Locale.ROOT,"≈ %.1f W",it)} ?: tr("Measuring…"))
             }
         }
         return base.copy(title=title,detail=subtitle,progress=pct?.div(100f),chargeRate=ChargeRate.UNKNOWN,badge=pct?.let{"$it%"})
@@ -682,6 +684,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
 
     private fun render() {
+        language=NexoraLanguage.current(service)
         reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled()
         handler.removeCallbacks(refresh)
         handler.removeCallbacks(queuedRender)
@@ -1222,7 +1225,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val art=dp(56f)
             val artY=y+dp(2f)
             val tx=margin+art+dp(14f)
-            text(canvas,if(preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true)"NOW PLAYING" else "PAUSED",tx,artY+dp(10f),9f,albumTint,w-tx-margin,true)
+            text(canvas,tr(if(preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true)"NOW PLAYING" else "PAUSED"),tx,artY+dp(10f),9f,albumTint,w-tx-margin,true)
             text(canvas,card.title,tx,artY+dp(29f),15f,Color.WHITE,w-tx-margin,true)
             text(canvas,card.detail.ifBlank{"Now playing"},tx,artY+dp(46f),12f,0xFFBCC0CA.toInt(),w-tx-margin)
             val barY=y+dp(MusicInteraction.RAIL_Y_DP)
@@ -1243,7 +1246,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             fun timeLabel(ms:Long):String{val seconds=ms.coerceAtLeast(0L)/1000L;val sec=seconds%60;return (seconds/60).toString()+":"+sec.toString().padStart(2,'0')}
             if(pos!=null)text(canvas,timeLabel(pos),margin,barY+dp(17f),10f,Color.LTGRAY,dp(60f))
             if(total!=null)text(canvas,timeLabel(total),w-margin-dp(38f),barY+dp(17f),10f,Color.LTGRAY,dp(38f))
-            if(pendingSeek!=null)text(canvas,"Seeking…",w*.40f,barY+dp(17f),9f,albumTint,w*.25f)
+            if(pendingSeek!=null)text(canvas,tr("Seeking…"),w*.40f,barY+dp(17f),9f,albumTint,w*.25f)
             val buttonsY=y+dp(MusicInteraction.CONTROL_Y_DP)
             val controls=NexoraPolicy.phase(expansion,.38f,.95f)
             if(controls>0f){
@@ -1394,9 +1397,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val textX=dp(78f)
             val y=topHeight
             val available=(w-textX-dp(17f)).coerceAtLeast(0f)
-            text(canvas,card.title,textX,y+dp(29f),17f,Color.WHITE,available,true)
+            text(canvas,tr(card.title),textX,y+dp(29f),17f,Color.WHITE,available,true)
             text(canvas,if(isEnergy)card.detail.ifBlank{"Power connected"} else if(unlocked)"Device unlocked" else "Unlock your device",textX,y+dp(48f),12f,0xFF9DA1AA.toInt(),available)
-            if(isEnergy && card.title=="Charging")text(canvas,if(card.demoId!=null)"Simulated battery power" else "Battery power",textX,y+dp(61f),9f,0xFF9DA1AA.toInt(),available)
+            if(isEnergy && card.title=="Charging")text(canvas,tr(if(card.demoId!=null)"Simulated battery power" else "Battery power"),textX,y+dp(61f),9f,0xFF9DA1AA.toInt(),available)
             if(isEnergy && card.progress!=null){
                 val level=card.progress ?: 0f
                 val l=dp(22f);val r=w-l;val by=y+dp(71f);val bh=dp(5f)
@@ -1543,7 +1546,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(a<=0f)return
             if(a<.999f)canvas.saveLayerAlpha(0f,topHeight,w,h,(a*255).toInt())else canvas.save()
             val y=topHeight;val l=dp(14f);val r=w-dp(14f)
-            text(canvas,"Inbox",l+dp(4f),y+dp(21f),17f,Color.WHITE,w-dp(130f),true)
+            text(canvas,tr("Inbox"),l+dp(4f),y+dp(21f),17f,Color.WHITE,w-dp(130f),true)
             text(canvas,"${inboxRows.size}",r-dp(75f),y+dp(21f),11f,Color.LTGRAY,dp(25f),true)
             val bx=r-dp(22f);val by=y+dp(16f)
             color(if(inboxRows.any{it.clearable})INDICATOR else Color.DKGRAY);paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.4f);paint.strokeCap=Paint.Cap.ROUND
@@ -1571,7 +1574,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     text(canvas,if(show)item.body.ifBlank{item.appName}else "Notification",tx,yy+dp(35f),11f,0xFFB7BBC5.toInt(),available+dp(if(canReply)0f else 25f))
                     if(canReply){
                         color(blend(Color.BLACK,tone,.27f));canvas.drawRoundRect(r-dp(61f),yy+dp(7f),r-dp(5f),yy+dp(41f),dp(10f),dp(10f),paint)
-                        text(canvas,"Reply",r-dp(49f),yy+dp(27f),11f,tone,dp(43f),true)
+                        text(canvas,tr("Reply"),r-dp(49f),yy+dp(27f),11f,tone,dp(43f),true)
                     }else text(canvas,stamp,r-dp(39f),yy+dp(18f),9f,0xFF9DA1AA.toInt(),dp(32f))
                 }
                 canvas.restore()
@@ -1735,7 +1738,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     text(canvas,card.appName ?: "Notification",titleX,y+dp(9f),10f,accent,w-titleX-left-dp(36f),true)
                     if(card.postTimeMs>0L){val mins=((System.currentTimeMillis()-card.postTimeMs)/60000L).coerceAtLeast(0L);text(canvas,if(mins==0L)"now" else "${mins}m",w-left-dp(32f),y+dp(9f),9f,Color.LTGRAY,dp(32f))}
                 }
-                text(canvas,card.title,titleX,y+dp(if(card.kind=="message")28f else 22f),17f,Color.WHITE,w-titleX-left,true)
+                text(canvas,if(card.kind=="connect" || card.kind=="system" || card.kind=="energy" || card.kind=="unlock" || card.kind=="lock")tr(card.title) else card.title,titleX,y+dp(if(card.kind=="message")28f else 22f),17f,Color.WHITE,w-titleX-left,true)
                 var detail=card.detail
                 if(card.kind=="call" && OnCallBus.state.value?.ongoing==true) detail="Call in progress  •  $short"
                 if(card.kind=="call" && !keyguard.isKeyguardLocked) OnCallBus.state.value?.startTimeMs?.let { start ->
@@ -1761,7 +1764,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         val role=if(card.kind=="call")actionRole(action.title) else 0
                         color(when{action.reply!=null->blend(Color.BLACK,accent,.28f);role==-1->0xFFCD354A.toInt();role==1->0xFF238C56.toInt();else->0xFF24262A.toInt()})
                         canvas.drawRoundRect(bx,y+dp(57f),bx+bw,y+dp(89f),dp(16f),dp(16f),paint)
-                        text(canvas,if(action.reply!=null)"Reply" else action.title,bx+dp(10f),y+dp(77f),12f,Color.WHITE,bw-dp(20f),true)
+                        text(canvas,if(action.reply!=null)tr("Reply") else action.title,bx+dp(10f),y+dp(77f),12f,Color.WHITE,bw-dp(20f),true)
                     }
                 } else if(card.kind!="message") {
                     val action=if(card.kind=="timer")RunningTimerBus.state.value?.actions?.firstOrNull()?.title else null
