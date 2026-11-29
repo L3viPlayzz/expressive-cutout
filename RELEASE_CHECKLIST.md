@@ -46,3 +46,9 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Unsupported seek/live stream, no duration, zero/finished track, player switch, cancellation, multi-touch and screen-off mid-drag. No seek after card/track changes.
 - Rapid artwork updates and media-session disconnect during asynchronous decode. Check low-RAM Android 10; Lite has no album crossfade.
 - DEV simulated seek must never issue a real media command. Check fixed-host motion and notification dot unchanged.
+
+## RC11 communication acceptance
+- DEV real test notification, WhatsApp and other supported messaging apps: expanded Reply and inbox row Reply; native keyboard, cancel, explicit Send and actual receiver confirmation.
+- Unsupported/immutable/authentication-required or multiple-input action: no Reply; no silent direct action dispatch. Test changed/reposted notification, removed key, user lock, permission revoke, muted app, disabled message previews, Focus mode, incoming call and screen rotation.
+- No draft restoration, clipboard use, auto-send, new permission or NEXORA server transfer. Verify composer dimming, keyboard fit on Android 10 low-RAM and recent Pixel, and secure screenshot behavior. Verify notification clear only affects explicitly shown clearable entries.
+- Preserve geometry, call priority, music seek and adaptive profiles. All automatic tests and lint required in both editions.

@@ -1,6 +1,9 @@
 package com.ekoehler.expressivecutout.service
 
 import com.ekoehler.expressivecutout.BuildConfig
+import com.ekoehler.expressivecutout.nexora.QuickReply
+import com.ekoehler.expressivecutout.nexora.QuickReplyPolicy
+import com.ekoehler.expressivecutout.nexora.ReplyTicket
 import android.app.KeyguardManager
 import android.app.Notification
 import android.content.ComponentName
@@ -233,6 +236,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         currentCallKey=null;currentTimerKey=null;currentMediaArtKey=null;appNames.evictAll()
         if(instance!==this)return
         instance=null;_bound.value=false;_unreadCounts.value=UnreadCounts()
+        QuickReply.clear();shownFingerprint.clear();suppressed.clear()
         NotificationInboxBus.update(emptyList());OnCallBus.update(null);RunningTimerBus.update(null);MediaArtBus.update(null)
     }
 
@@ -751,6 +755,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
                     silent = isSilentNotification(sbn,rankingMap),
                     body = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.take(240).orEmpty(),
                     clearable = sbn.isClearable && sbn.notification.flags and Notification.FLAG_ONGOING_EVENT == 0,
+                    replyAvailable=sbn.notification.actions.orEmpty().any{it.safeReplyInput()!=null},
                 )
             }
         _unreadCounts.value=UnreadCounts(rows.size,rows.count{!it.silent})
@@ -938,13 +943,19 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         actions.orEmpty().mapNotNull { action ->
             val title = action.title?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val intent = action.actionIntent ?: return@mapNotNull null
-            CutoutSignal.Notification.Action(title, intent, action.toReplyInput())
+            val reply=action.safeReplyInput()
+            if(reply==null && (!action.remoteInputs.isNullOrEmpty() || !action.dataOnlyRemoteInputs.isNullOrEmpty()))return@mapNotNull null
+            if(android.os.Build.VERSION.SDK_INT>=31 && action.isAuthenticationRequired)return@mapNotNull null
+            CutoutSignal.Notification.Action(title, intent, reply)
         }
 
     /** Builds a [ReplyInput] if the action accepts free-form typed text, else null. */
-    private fun Notification.Action.toReplyInput(): CutoutSignal.Notification.ReplyInput? {
+    private fun Notification.Action.safeReplyInput(): CutoutSignal.Notification.ReplyInput? {
+        val pending=actionIntent ?: return null
+        if(android.os.Build.VERSION.SDK_INT>=31 && (isAuthenticationRequired || pending.isImmutable))return null
+        if(!dataOnlyRemoteInputs.isNullOrEmpty())return null
         val inputs = remoteInputs?.toList().orEmpty()
-        val freeForm = inputs.firstOrNull { it.allowFreeFormInput } ?: return null
+        val freeForm = inputs.singleOrNull()?.takeIf{it.allowFreeFormInput && it.resultKey.isNotBlank()} ?: return null
         return CutoutSignal.Notification.ReplyInput(
             resultKey = freeForm.resultKey,
             remoteInputs = inputs,
@@ -1006,7 +1017,49 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         return isClearable && !isOngoing
     }
 
+    private fun liveReply(key:String,pkg:String,postTime:Long):Pair<ReplyTicket,android.app.RemoteInput>?{
+        if(instance!==this || !QuickReply.allowed(this))return null
+        val item=runCatching{getActiveNotifications(arrayOf(key))?.firstOrNull{it.key==key && it.packageName==pkg}}.getOrNull() ?: return null
+        if(item.postTime!=postTime || !item.shouldSurface() || CallNotificationParser.isCall(item) || TimerNotificationParser.isTimer(item))return null
+        val prefs=getSharedPreferences("nexora",Context.MODE_PRIVATE)
+        if(!prefs.getBoolean("silent_notifications",true) && isSilentNotification(item))return null
+        val action=item.notification.actions.orEmpty().firstOrNull{it.safeReplyInput()!=null} ?: return null
+        val remote=action.safeReplyInput()?.remoteInputs?.singleOrNull() ?: return null
+        val pending=action.actionIntent ?: return null
+        val extras=item.notification.extras
+        return ReplyTicket(key,pkg,appName(pkg),item.postTime,extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),remote.resultKey,pending) to remote
+    }
+
     companion object {
+        internal fun replyTicket(key:String,pkg:String,postTime:Long):ReplyTicket?=instance?.let{runCatching{it.liveReply(key,pkg,postTime)?.first}.getOrNull()}
+        internal fun replyStillValid(ticket:ReplyTicket):Boolean=replyTicket(ticket.key,ticket.pkg,ticket.postTime)?.let{current->
+            current.action==ticket.action && current.resultKey==ticket.resultKey && QuickReplyPolicy.sameRevision(ticket.postTime,current.postTime,ticket.title,current.title,ticket.body,current.body)
+        }==true
+        /** Re-resolve ordinary notification actions at tap time instead of firing stale intents. */
+        internal fun sendNotificationAction(key:String,pkg:String,postTime:Long,expected:android.app.PendingIntent):Boolean{
+            val listener=instance ?: return false
+            return runCatching{
+                val item=listener.getActiveNotifications(arrayOf(key))?.firstOrNull{it.key==key && it.packageName==pkg && it.postTime==postTime} ?: return@runCatching false
+                val guard=listener.getSystemService(android.app.KeyguardManager::class.java)
+                if(guard?.isKeyguardLocked!=false || !listener.run{item.shouldSurface()})return@runCatching false
+                val action=item.notification.actions.orEmpty().firstOrNull{it.actionIntent==expected && it.remoteInputs.isNullOrEmpty() && it.dataOnlyRemoteInputs.isNullOrEmpty() && (android.os.Build.VERSION.SDK_INT<31 || !it.isAuthenticationRequired)} ?: return@runCatching false
+                action.actionIntent.send();true
+            }.getOrDefault(false)
+        }
+        internal fun sendReply(ticket:ReplyTicket,text:String):Boolean{
+            if(!QuickReplyPolicy.validText(text))return false
+            val listener=instance ?: return false
+            return runCatching{
+                val (current,remote)=listener.liveReply(ticket.key,ticket.pkg,ticket.postTime) ?: return@runCatching false
+                if(current.action!=ticket.action || current.resultKey!=ticket.resultKey || !QuickReplyPolicy.sameRevision(ticket.postTime,current.postTime,ticket.title,current.title,ticket.body,current.body))return@runCatching false
+                val intent=android.content.Intent()
+                val results=android.os.Bundle().apply{putCharSequence(remote.resultKey,text)}
+                android.app.RemoteInput.addResultsToIntent(arrayOf(remote),intent,results)
+                android.app.RemoteInput.setResultsSource(intent,android.app.RemoteInput.SOURCE_FREE_FORM)
+                current.action.send(listener,0,intent)
+                true
+            }.getOrDefault(false)
+        }
         private const val TAG = "CutoutNotifListener"
 
         /**

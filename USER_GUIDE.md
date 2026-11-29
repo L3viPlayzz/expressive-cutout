@@ -26,3 +26,6 @@ NEXORA chooses Lite, Balanced or Ultra using RAM, CPU core count, Android versio
 
 ## Music controls
 In the expanded music card, tap or drag the progress rail to choose a position. NEXORA sends the seek request only when you lift your finger, and only if the active media session publishes seek support and a known duration. The displayed preview is temporary until the player reports its position. Live streams and unsupported players remain read-only. Previous, play/pause and next are separate touch targets. The DEV music demo allows local seeking without changing any actual media session.
+
+## Quick Reply
+Tap Reply on an expanded message or an eligible inbox row. A compact NEXORA composer opens with your Android keyboard; check the recipient and tap Send explicitly. Only currently active notifications with one supported free-form Android RemoteInput action qualify. A changed or removed notification, locked screen, Focus mode, revoked access, hidden message previews or incoming call prevents dispatch. The draft stays in memory and is discarded when the composer closes. The selected keyboard can process your typing under its own privacy policy. NEXORA does not confirm delivery; the originating app handles that. Sending does not explicitly clear any Android notifications. Disable Quick Reply in Notifications if you prefer opening the original app.

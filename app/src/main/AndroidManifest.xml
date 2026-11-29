@@ -58,6 +58,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".MainActivity" android:exported="false" android:theme="@style/Theme.ExpressiveCutout" />
+        <activity android:name=".nexora.QuickReplyActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Nexora.Reply" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
 
         <!-- Shizuku's own initialisation hook: it binds this provider to hand our process the
              privileged binder. Required by the Shizuku API, not something we call ourselves. -->

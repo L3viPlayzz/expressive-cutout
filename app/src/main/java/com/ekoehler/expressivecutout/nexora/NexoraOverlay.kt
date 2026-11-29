@@ -371,7 +371,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         show(Card(if(p!=null && !p.isComplete && enabled("live_progress"))"progress" else "message", if(enabled("message_text"))signal.title ?: signal.appName ?: "Notification" else signal.appName ?: "Notification",
                             if(enabled("message_text")) signal.text ?: signal.appName.orEmpty() else signal.appName.orEmpty(), appAccent(signal.packageName), signal.contentIntent, signal.key,
                             p?.takeIf { it.max > 0 }?.let { it.current.toFloat() / it.max },
-                            appIcon(signal.packageName), if(enabled("message_text"))signal.actions.filter{it.reply==null}.take(2) else emptyList(), packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
+                            appIcon(signal.packageName), if(enabled("message_text"))signal.actions.take(8) else emptyList(), packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
                     }
                 }
                 is CutoutSignal.System -> if (!focused() && prefs.getBoolean("events", true)) {
@@ -872,6 +872,17 @@ class NexoraOverlay(private val service: AccessibilityService) {
             (if(known.isNotEmpty())known else sorted).take(2)
         } else actions.take(2)
     }
+    private fun messageActions(c:Card):List<CutoutSignal.Notification.Action>{
+        if(!enabled("message_text") || keyguard.isKeyguardLocked)return emptyList()
+        val plain=c.actions.filter{it.reply==null}
+        val reply=if(c.key!=null && c.packageName!=null && enabled("quick_reply"))c.actions.firstOrNull{it.reply!=null}else null
+        return if(reply!=null)listOf(reply)+plain.take(1) else plain.take(2)
+    }
+    private fun openReply(key:String,pkg:String,postTime:Long){
+        if(QuickReply.open(service,key,pkg,postTime)){
+            inboxOpen=false;inboxRows=emptyList();inboxScroll=0f;flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;selectedId=null;expanded=false;browsing=false;render()
+        }else android.widget.Toast.makeText(service,"Reply unavailable",android.widget.Toast.LENGTH_SHORT).show()
+    }
     private fun tap(x: Float, y: Float) {
         val c = current ?: return
         if(c.kind!="energy"){autoCollapseAt=0L; autoFocus=null}
@@ -879,11 +890,15 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val top=panel?.topHeight ?: return
             if(y<top){closeInbox();return}
             if(y<top+dp(32f) && x>=(panel?.visualWidth ?: 0f)-dp(64f)){
-                CutoutNotificationListenerService.clearInbox(inboxRows.map{it.key}.toSet());return
+                CutoutNotificationListenerService.clearInbox(inboxRows.filter{it.clearable}.map{it.key}.toSet());return
             }
             val position=y-top-dp(32f)+inboxScroll
             val row=NexoraPolicy.inboxIndex(position,dp(48f),inboxRows.size) ?: return
-            if(y>=top+dp(32f) && y<top+dp(212f) && x>=dp(14f) && x<=(panel?.visualWidth ?: 0f)-dp(14f) && position>=0f)inboxRows.getOrNull(row)?.let{if(CutoutNotificationListenerService.openFromInbox(it.key,service,it.packageName))closeInbox() else android.widget.Toast.makeText(service,"Unable to open notification",android.widget.Toast.LENGTH_SHORT).show()}
+            if(y>=top+dp(32f) && y<top+dp(212f) && x>=dp(14f) && x<=(panel?.visualWidth ?: 0f)-dp(14f) && position>=0f)inboxRows.getOrNull(row)?.let{item->
+                val width=panel?.visualWidth ?: 0f
+                if(item.replyAvailable && enabled("quick_reply") && enabled("message_text") && QuickReplyPolicy.inboxReplyHit(x,width,density))openReply(item.key,item.packageName,item.postTimeMs)
+                else if(CutoutNotificationListenerService.openFromInbox(item.key,service,item.packageName))closeInbox() else android.widget.Toast.makeText(service,"Unable to open notification",android.widget.Toast.LENGTH_SHORT).show()
+            }
             return
         }
         if(signatureOnly(c)){flash=null;flashUntil=0L;expanded=false;selectedId=null;render();return}
@@ -910,10 +925,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 }
                 i?.let { index -> runCatching { actions[index].intent.send() } }
             }
-        } else if(c.kind=="message" && enabled("message_text") && c.actions.isNotEmpty() && y in ((panel?.topHeight ?: 0f)+dp(57f))..((panel?.topHeight ?: 0f)+dp(89f))) {
+        } else if(c.kind=="message" && messageActions(c).isNotEmpty() && y in ((panel?.topHeight ?: 0f)+dp(57f))..((panel?.topHeight ?: 0f)+dp(89f))) {
             val w=panel?.visualWidth ?: return
-            val left=dp(14f); val gap=dp(8f);val bw=(w-2*left-gap*(c.actions.size-1))/c.actions.size
-            c.actions.forEachIndexed{i,action->if(x>=left+i*(bw+gap) && x<=left+i*(bw+gap)+bw)runCatching{action.intent.send()}}
+            val actions=messageActions(c)
+            val left=dp(14f); val gap=dp(8f);val bw=(w-2*left-gap*(actions.size-1))/actions.size
+            val i=actions.indices.firstOrNull{x>=left+it*(bw+gap) && x<=left+it*(bw+gap)+bw} ?: return
+            val action=actions[i]
+            if(action.reply!=null){val key=c.key ?: return;val pkg=c.packageName ?: return;openReply(key,pkg,c.postTimeMs)}
+            else if(c.key!=null && c.packageName!=null && !CutoutNotificationListenerService.sendNotificationAction(c.key,c.packageName,c.postTimeMs,action.intent))android.widget.Toast.makeText(service,"Action unavailable",android.widget.Toast.LENGTH_SHORT).show()
         } else if (c.key != null && c.kind in setOf("message","progress")) {
             if(CutoutNotificationListenerService.openFromInbox(c.key,service,c.packageName)){flash=null;flashUntil=0L;expanded=false;selectedId=null;render()}
             else android.widget.Toast.makeText(service,"Unable to open notification",android.widget.Toast.LENGTH_SHORT).show()
@@ -1543,12 +1562,17 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     canvas.drawRoundRect(l,yy+dp(2f),r-dp(5f),yy+dp(46f),dp(10f),dp(10f),paint)
                     val icon=appIcon(item.packageName);val size=dp(26f);val ix=l+dp(7f);val iy=yy+dp(11f)
                     if(icon!=null){icon.setBounds(ix.toInt(),iy.toInt(),(ix+size).toInt(),(iy+size).toInt());icon.draw(canvas)}
-                    val tx=l+dp(42f);val available=r-tx-dp(48f);val show=enabled("message_text")
+                    val tx=l+dp(42f);val show=enabled("message_text")
+                    val canReply=show && enabled("quick_reply") && item.replyAvailable
+                    val available=(r-tx-dp(if(canReply)66f else 48f)).coerceAtLeast(0f)
                     val mins=((System.currentTimeMillis()-item.postTimeMs)/60000L).coerceAtLeast(0L)
                     val stamp=when{mins<1L->"now";mins<60L->"${mins}m";mins<1440L->"${mins/60L}h";else->"${mins/1440L}d"}
                     text(canvas,if(show)item.title.ifBlank{item.appName}else item.appName,tx,yy+dp(19f),12f,Color.WHITE,available,true)
-                    text(canvas,if(show)item.body.ifBlank{item.appName}else "Notification",tx,yy+dp(35f),11f,0xFFB7BBC5.toInt(),available+dp(25f))
-                    text(canvas,stamp,r-dp(39f),yy+dp(18f),9f,0xFF9DA1AA.toInt(),dp(32f))
+                    text(canvas,if(show)item.body.ifBlank{item.appName}else "Notification",tx,yy+dp(35f),11f,0xFFB7BBC5.toInt(),available+dp(if(canReply)0f else 25f))
+                    if(canReply){
+                        color(blend(Color.BLACK,tone,.27f));canvas.drawRoundRect(r-dp(61f),yy+dp(7f),r-dp(5f),yy+dp(41f),dp(10f),dp(10f),paint)
+                        text(canvas,"Reply",r-dp(49f),yy+dp(27f),11f,tone,dp(43f),true)
+                    }else text(canvas,stamp,r-dp(39f),yy+dp(18f),9f,0xFF9DA1AA.toInt(),dp(32f))
                 }
                 canvas.restore()
                 if(inboxMaxScroll()>0f){
@@ -1722,22 +1746,22 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val now=SystemClock.elapsedRealtime(); val ms=t.pausedRemainingMs ?: t.endElapsedRealtimeMs?.let { if(t.countsUp) now-it else it-now } ?: 0L
                     val secs=ms.coerceAtLeast(0)/1000;detail=String.format(java.util.Locale.ROOT,"%02d:%02d",secs/60,secs%60)
                 }
-                if(card.kind=="message" && detail.isNotBlank()){
+                if(card.kind=="message" && enabled("message_text") && detail.isNotBlank()){
                     val f=if(reducedMotion)1f else NexoraPolicy.phase(age,.18f,.85f)
                     if(f>0f){canvas.saveLayerAlpha(0f,topHeight,w,h,(255*f).toInt());text(canvas,detail,titleX,y+dp(46f),12f,Color.LTGRAY,w-titleX-left);canvas.restore()}
-                }else text(canvas,detail,titleX,y+dp(42f),12f,Color.LTGRAY,w-titleX-left)
+                }else if(card.kind!="message" || enabled("message_text"))text(canvas,detail,titleX,y+dp(42f),12f,Color.LTGRAY,w-titleX-left)
                 val progress=card.progress
                 if(progress!=null && card.kind!="energy"){color(Color.DKGRAY);canvas.drawRoundRect(left,y+dp(49f),w-left,y+dp(52f),dp(2f),dp(2f),paint);color(accent);canvas.drawRoundRect(left,y+dp(49f),left+(w-2*left)*progress.coerceIn(0f,1f),y+dp(52f),dp(2f),dp(2f),paint)}
-                val actions=if(card.kind=="call" && !keyguard.isKeyguardLocked) callButtons() else if(card.kind=="message" && enabled("message_text"))card.actions else emptyList()
+                val actions=if(card.kind=="call" && !keyguard.isKeyguardLocked) callButtons() else if(card.kind=="message")messageActions(card) else emptyList()
                 if(actions.isNotEmpty()){
                     val gap=dp(8f)
                     val bw=(w-2*left-gap*(actions.size-1))/actions.size
                     actions.forEachIndexed{i,action->
                         val bx=left+i*(bw+gap)
                         val role=if(card.kind=="call")actionRole(action.title) else 0
-                        color(when(role){-1->0xFFCD354A.toInt();1->0xFF238C56.toInt();else->0xFF24262A.toInt()})
+                        color(when{action.reply!=null->blend(Color.BLACK,accent,.28f);role==-1->0xFFCD354A.toInt();role==1->0xFF238C56.toInt();else->0xFF24262A.toInt()})
                         canvas.drawRoundRect(bx,y+dp(57f),bx+bw,y+dp(89f),dp(16f),dp(16f),paint)
-                        text(canvas,action.title,bx+dp(10f),y+dp(77f),12f,Color.WHITE,bw-dp(20f),true)
+                        text(canvas,if(action.reply!=null)"Reply" else action.title,bx+dp(10f),y+dp(77f),12f,Color.WHITE,bw-dp(20f),true)
                     }
                 } else if(card.kind!="message") {
                     val action=if(card.kind=="timer")RunningTimerBus.state.value?.actions?.firstOrNull()?.title else null

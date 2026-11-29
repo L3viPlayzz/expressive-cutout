@@ -12,5 +12,6 @@ data class InboxNotification(
     val silent: Boolean = false,
     val body: String = "",
     val clearable: Boolean = false,
+    val replyAvailable:Boolean=false,
 )
 

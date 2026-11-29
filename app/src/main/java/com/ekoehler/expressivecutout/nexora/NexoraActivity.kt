@@ -537,6 +537,7 @@ class NexoraActivity : ComponentActivity() {
                 toggle("Notification morph","Show new notifications in the island","notifications")
                 toggle("Silent notifications","Also include notifications marked silent by Android","silent_notifications")
                 toggle("Message previews","Show message content while the phone is unlocked","message_text")
+                toggle("Quick Reply","Answer supported notifications with the Android keyboard","quick_reply")
                 toggle("Smart queue","Optional • let new events wait rather than interrupt each other","queue_events",false)
                 toggle("Live progress","Downloads and uploads stay visible while Android reports progress","live_progress")
                 toggle("Notification inbox","Scroll through active notifications in the island","inbox")
@@ -588,16 +589,23 @@ class NexoraActivity : ComponentActivity() {
             }
             "inbox"->{
                 pageFrame("Inbox","Active notifications on your device. Nothing is stored.")
-                val items=NotificationInboxBus.items.value
-                items.forEach{item->
-                    button(if(prefs.getBoolean("message_text",true))item.title.ifBlank{item.appName}else item.appName,item.appName){
-                        CutoutNotificationListenerService.openFromInbox(item.key)
+                val epoch=pageEpoch
+                mainScope.launch{
+                    val mutedApps=com.ekoehler.expressivecutout.data.AppPreferences(this@NexoraActivity).disabledPackages.first()
+                    if(page!="inbox" || pageEpoch!=epoch || isFinishing || isDestroyed)return@launch
+                    val items=if(prefs.getBoolean("notifications",true) && prefs.getBoolean("inbox",true) && !prefs.getBoolean("focus_mode",false))NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (prefs.getBoolean("silent_notifications",true) || !it.silent)}else emptyList()
+                    if(items.isEmpty())add(label("No active eligible notifications",14f,muted))
+                    items.forEach{item->
+                        button(if(prefs.getBoolean("message_text",true))item.title.ifBlank{item.appName}else item.appName,item.appName){
+                            CutoutNotificationListenerService.openFromInbox(item.key,this@NexoraActivity,item.packageName)
+                        }
+                        if(item.replyAvailable && prefs.getBoolean("message_text",true) && prefs.getBoolean("quick_reply",true))button("Reply",item.appName){if(!QuickReply.open(this@NexoraActivity,item.key,item.packageName,item.postTimeMs))Toast.makeText(this@NexoraActivity,"Reply unavailable",Toast.LENGTH_SHORT).show()}
                     }
+                    button("Refresh","Read the current notification snapshot"){drawPage()}
                 }
-                button("Refresh","Read the current notification snapshot"){drawPage()}
             }
             "notch"->{
-                pageFrame("Notification Inbox","Tap your camera opening once to view active notifications in the island.")
+                pageFrame("Notification Inbox","Tap the camera or floating indicator once to view active notifications in the island.")
                 toggle("Tap camera to open inbox","Available while the phone is awake and unlocked","notch_inbox")
                 add(label("Swipe a temporary island notification away without clearing it from Android. Tap the camera again to revisit active notifications. No additional camera gestures.",14f,muted))
             }
