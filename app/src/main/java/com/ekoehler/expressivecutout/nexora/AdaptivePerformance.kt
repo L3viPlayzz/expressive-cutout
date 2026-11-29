@@ -21,7 +21,7 @@ internal object PerformancePolicy{
     fun ceiling(base:PerformanceTier,availableMiB:Long,lowMemory:Boolean,saver:Boolean,thermal:Int):PerformanceTier{
         val limit=when{
             lowMemory || availableMiB in 1..192 || thermal>=3 -> PerformanceTier.LITE
-            saver || availableMiB in 193..384 || thermal==2 -> PerformanceTier.BALANCED
+            saver || availableMiB in 193..384 || thermal in 1..2 -> PerformanceTier.BALANCED
             else -> PerformanceTier.ULTRA
         }
         return PerformanceTier.values()[min(base.ordinal,limit.ordinal)]
@@ -97,7 +97,7 @@ internal class AdaptivePerformance(context:Context){
         badWindows=if(slow)badWindows+1 else 0
         goodWindows=if(good)goodWindows+1 else 0
         intervals=0;late=0
-        if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV && prefs.getString("performance_override","auto")!="auto")return false
+        if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV && (prefs.getString("performance_override","auto") ?: "auto")!="auto")return false
         val old=tier
         if(badWindows>=2 && now-lastStep>=5000L && tier!=PerformanceTier.LITE){
             cadenceCap=PerformancePolicy.lower(tier);badWindows=0;goodWindows=0
@@ -109,7 +109,8 @@ internal class AdaptivePerformance(context:Context){
     }
     fun requested(now:Long,interval:Float){lastDraw=now;expectedMs=interval}
     fun resetCadence(){lastDraw=0L;expectedMs=0f;intervals=0;late=0;badWindows=0;goodWindows=0}
-    fun onTrim(){trimUntil=SystemClock.uptimeMillis()+30000L;cadenceCap=PerformanceTier.LITE;refresh(displayHz,true)}
+    /** Temporarily cap effects during memory pressure without permanently lowering the cadence profile. */
+    fun onTrim(){trimUntil=SystemClock.uptimeMillis()+30000L;refresh(displayHz,true)}
     fun report():String{
         val soc=if(Build.VERSION.SDK_INT>=31)listOf(Build.SOC_MANUFACTURER,Build.SOC_MODEL).filter{it.isNotBlank() && it!="unknown"}.joinToString(" ") else Build.HARDWARE
         return "${tier.name} • ${PerformancePolicy.effectHz(tier,displayHz).toInt()} Hz effect target\nRAM: $totalMiB MiB total • $availableMiB MiB available\nCPU: $cores available cores • ${soc.ifBlank{"Unknown"}}\nAndroid API ${Build.VERSION.SDK_INT} • display ${displayHz.toInt()} Hz\nPower saver: $saver • thermal status: $thermal"

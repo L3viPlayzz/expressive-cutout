@@ -23,7 +23,7 @@ android {
     defaultConfig {
         applicationId = "com.nexora.island"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 22
         versionName = "1.3.0-rc12"
     }
@@ -126,5 +126,4 @@ dependencies {
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
-    testImplementation("junit:junit:4.13.2")
 }

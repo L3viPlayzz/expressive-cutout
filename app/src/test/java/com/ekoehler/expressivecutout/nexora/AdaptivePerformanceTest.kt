@@ -14,6 +14,8 @@ class AdaptivePerformanceTest{
         assertEquals(PerformanceTier.LITE,PerformancePolicy.ceiling(PerformanceTier.ULTRA,120,false,false,0))
         assertEquals(PerformanceTier.LITE,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,false,3))
         assertEquals(PerformanceTier.BALANCED,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,true,0))
+        assertEquals(PerformanceTier.BALANCED,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,false,1))
+        assertEquals(PerformanceTier.LITE,PerformancePolicy.ceiling(PerformanceTier.LITE,4000,false,false,1))
         assertEquals(PerformanceTier.ULTRA,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,false,0))
         assertEquals(30f,PerformancePolicy.effectHz(PerformanceTier.LITE,120f),0f)
         assertEquals(60f,PerformancePolicy.effectHz(PerformanceTier.ULTRA,60f),0f)
