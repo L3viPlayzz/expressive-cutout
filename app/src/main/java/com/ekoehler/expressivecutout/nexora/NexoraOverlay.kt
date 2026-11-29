@@ -858,7 +858,6 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private val currentMeasure=PathMeasure()
         private val currentSegment=Path()
         private val cameraMask=Path()
-        private val horizonGradient=LinearGradient(0f,0f,1f,0f,intArrayOf(0x0038B58D,0x405DF0C6,0xFF67F5CA.toInt(),0xFFE5FFF7.toInt(),0x0067F5CA),floatArrayOf(0f,.40f,.53f,.65f,1f),Shader.TileMode.CLAMP)
         private val horizonBolt=LinearGradient(0f,1f,1f,0f,0xFF269C7D.toInt(),0xFFE5FFF7.toInt(),Shader.TileMode.CLAMP)
         private val wifiSilk=LinearGradient(-12f,0f,12f,0f,intArrayOf(0xFF458AC8.toInt(),0xFFE5FAFF.toInt(),0xFF87D6FF.toInt()),null,Shader.TileMode.CLAMP)
         private val silkReveal=LinearGradient(0f,0f,1f,0f,intArrayOf(0x00B79FFF,0x40B79FFF,0x00B79FFF),null,Shader.TileMode.CLAMP)
@@ -1120,7 +1119,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 canvas.scale(diameter/48f,diameter/48f)
                 if(isEnergy){
                     val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
-                    val fill=NexoraPolicy.phase(p,.25f,.78f)
+                    val fill=if(rateAge()<3f)1f else NexoraPolicy.phase(p,.12f,.70f)
                     effectPath.reset();effectPath.moveTo(3f,-18f);effectPath.lineTo(-12f,2f);effectPath.lineTo(-1f,2f);effectPath.lineTo(-5f,18f);effectPath.lineTo(13f,-5f);effectPath.lineTo(3f,-5f);effectPath.close()
                     color(blend(Color.BLACK,tone,.25f));canvas.drawPath(effectPath,paint)
                     canvas.save();canvas.clipPath(effectPath)
@@ -1186,35 +1185,35 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 }
                 paint.style=Paint.Style.FILL;canvas.restore()
             }
-            // Energy Horizon: one to four soft wavefronts travel right to left, beneath the text.
-            if(isEnergy && !reduced && card.accent==GREEN && e>.10f){
+            // Horizon: a single curved route, staggered light pulses, no overlapping ribbons.
+            // Draw only in the free strip below the labels, then curve up to the charging mark.
+            if(isEnergy && !reduced && card.accent==GREEN && e>.55f){
                 val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
                 val tier=horizonTier()
-                val yy=topHeight+dp(59f)
-                if(yy<h-dp(6f)){
-                    for(j in 0..tier){
-                        val u=NexoraPolicy.phase(p,j*.08f,.76f+j*.08f)
-                        val fade=NexoraPolicy.pulse(p,j*.08f,.76f+j*.08f)*e
-                        if(fade<=0f)continue
-                        val head=NexoraPolicy.lerp(w-dp(16f),gx,u)
-                        val tail=dp(55f+18f*tier)
-                        val amp=dp(3f+tier*1.6f)
-                        val base=yy+dp((j-tier/2f)*3.2f)
-                        currentPath.reset()
-                        for(k in 0..32){
-                            val z=k/32f;val xx=head-tail+2f*tail*z
-                            val y1=base+sin(z*2f*PI.toFloat()+j*.8f)*amp*sin(z*PI.toFloat())
-                            if(k==0)currentPath.moveTo(xx,y1)else currentPath.lineTo(xx,y1)
-                        }
-                        for(k in 32 downTo 0){
-                            val z=k/32f;val xx=head-tail+2f*tail*z
-                            val y1=base+sin(z*2f*PI.toFloat()+j*.8f)*amp*sin(z*PI.toFloat())+dp(2f+tier*.65f)*sin(z*PI.toFloat())
-                            currentPath.lineTo(xx,y1)
-                        }
-                        currentPath.close()
-                        color(Color.WHITE,(255*fade*(.55f+tier*.12f)).toInt())
-                        gradientMatrix.setScale(2f*tail,1f);gradientMatrix.postTranslate(head-tail,0f);horizonGradient.setLocalMatrix(gradientMatrix);paint.shader=horizonGradient
-                        canvas.drawPath(currentPath,paint);paint.shader=null
+                val yy=topHeight+dp(61f)
+                val endY=gy+diameter*.39f
+                val startX=w-dp(20f)
+                if(yy<h-dp(9f) && startX>gx+dp(45f)){
+                    currentPath.reset();currentPath.moveTo(startX,yy)
+                    currentPath.cubicTo(w*.70f,yy,w*.42f,yy-dp(1.5f),gx+dp(26f),yy)
+                    currentPath.quadTo(gx,yy,gx,endY)
+                    currentMeasure.setPath(currentPath,false)
+                    val length=currentMeasure.length
+                    val count=tier+1
+                    for(j in 0 until count){
+                        val offset=PeakMotion.waveOffset(tier,j)
+                        val u=NexoraPolicy.phase(p,.04f+offset,.64f+offset)
+                        val fade=NexoraPolicy.pulse(p,.04f+offset,.64f+offset)*NexoraPolicy.phase(e,.55f,.9f)
+                        if(fade<=.005f)continue
+                        val head=length*u
+                        val tail=min(dp(32f+tier*5f),length*.24f)
+                        currentSegment.reset()
+                        if(!currentMeasure.getSegment(max(0f,head-tail),head,currentSegment,true))continue
+                        color(GREEN,(55*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(3.1f+tier*.35f);paint.strokeCap=Paint.Cap.ROUND
+                        canvas.drawPath(currentSegment,paint)
+                        color(blend(GREEN,Color.WHITE,.35f),(205*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.15f+tier*.16f)
+                        canvas.drawPath(currentSegment,paint)
+                        paint.style=Paint.Style.FILL
                     }
                 }
             }
@@ -1242,9 +1241,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
             text(canvas,if(isEnergy)card.detail.ifBlank{"Power connected"} else if(unlocked)"Device unlocked" else "Unlock your device",textX,y+dp(48f),12f,0xFF9DA1AA.toInt(),available)
             if(isEnergy && card.progress!=null){
                 val level=card.progress ?: 0f
-                val l=dp(22f);val r=w-l;val by=y+dp(71f);val bh=dp(7f)
+                val l=dp(22f);val r=w-l;val by=y+dp(71f);val bh=dp(5f)
                 val p=(horizonAge(age)/horizonDuration()).coerceIn(0f,1f)
-                val fill=l+(r-l)*level.coerceIn(0f,1f)*NexoraPolicy.phase(p,.18f,.90f)
+                // Battery level is real data, never reset it when a charging tier becomes known.
+                val fill=l+(r-l)*level.coerceIn(0f,1f)
                 if(r>l){
                     color(0xFF1B2924.toInt());canvas.drawRoundRect(l,by,r,by+bh,bh/2,bh/2,paint)
                     if(fill>l){
@@ -1254,9 +1254,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
                             canvas.save()
                             rect.set(l,by,fill,by+bh);path.reset();path.addRoundRect(rect,bh/2,bh/2,Path.Direction.CW);canvas.clipPath(path)
                             val sweepWidth=dp(34f)
-                            val travel=NexoraPolicy.phase(p,.58f,1f)
+                            val travel=NexoraPolicy.phase(p,.66f,1f)
                             val start=l-sweepWidth+(fill-l+sweepWidth)*travel
-                            color(Color.WHITE,(255*NexoraPolicy.pulse(p,.58f,1f)).toInt())
+                            color(Color.WHITE,(140*NexoraPolicy.pulse(p,.66f,1f)).toInt())
                             gradientMatrix.reset();gradientMatrix.setScale(sweepWidth,bh);gradientMatrix.postTranslate(start,by)
                             chargeSweep.setLocalMatrix(gradientMatrix);paint.shader=chargeSweep
                             canvas.drawRect(start,by,start+sweepWidth,by+bh,paint);paint.shader=null
@@ -1352,9 +1352,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
             canvas.save();canvas.translate(x,y);canvas.scale(.87f+.13f*motion,.87f+.13f*motion)
             if(caller && ringing()){
                 val pulse=if(reducedMotion)0f else NexoraPolicy.breath(age,2.1f)
-                color(GREEN,(65+100*pulse).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=max(dp(.7f),size*.055f)
+                color(GREEN,(65+65*pulse).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=max(dp(.7f),size*.055f)
                 canvas.drawCircle(0f,0f,radius-paint.strokeWidth/2,paint)
-                if(!reducedMotion){color(GREEN,(45*pulse).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=max(dp(.65f),size*.035f);canvas.drawCircle(0f,0f,radius*(.82f+.10f*pulse),paint)}
+                
             }
             val r=if(caller)radius*.77f else radius*.85f
             if(!reducedMotion && card.kind=="message"){
@@ -1563,8 +1563,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val f=if(reducedMotion)1f else NexoraPolicy.phase(age,.20f,1.45f)
                     val end=titleX+(w-titleX-left).coerceAtLeast(0f)*f
                     canvas.save();canvas.clipRect(titleX,y+dp(27f),end,y+dp(49f))
-                    color(0xFF1B1C27.toInt());canvas.drawRoundRect(titleX,y+dp(28f),w-left,y+dp(48f),dp(6f),dp(6f),paint)
-                    if(!reducedMotion && f<1f){color(Color.WHITE,(200*NexoraPolicy.pulse(age,.20f,1.45f)).toInt());gradientMatrix.setScale(dp(48f),1f);gradientMatrix.postTranslate(end-dp(42f),0f);silkReveal.setLocalMatrix(gradientMatrix);paint.shader=silkReveal;canvas.drawRect(end-dp(42f),y+dp(28f),end+dp(6f),y+dp(48f),paint);paint.shader=null}
+                    color(0xFF15161D.toInt());canvas.drawRoundRect(titleX,y+dp(28f),w-left,y+dp(48f),dp(6f),dp(6f),paint)
+                    if(!reducedMotion && f<1f){color(Color.WHITE,(125*NexoraPolicy.pulse(age,.20f,1.45f)).toInt());gradientMatrix.setScale(dp(48f),1f);gradientMatrix.postTranslate(end-dp(42f),0f);silkReveal.setLocalMatrix(gradientMatrix);paint.shader=silkReveal;canvas.drawRect(end-dp(42f),y+dp(28f),end+dp(6f),y+dp(48f),paint);paint.shader=null}
                     text(canvas,detail,titleX+dp(6f),y+dp(42f),12f,Color.LTGRAY,w-titleX-left-dp(12f));canvas.restore()
                 }else text(canvas,detail,titleX,y+dp(42f),12f,Color.LTGRAY,w-titleX-left)
                 val progress=card.progress

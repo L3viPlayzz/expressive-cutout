@@ -372,12 +372,12 @@ class NexoraActivity : Activity() {
                 heading("SIGNATURE MOTION")
                 button("Notification Morph","Silk Reveal • local sample"){requestIsland("demo_message")}
                 button("Silent mode","Bell to muted bell • local sample"){requestIsland("demo_silent")}
-                button("Charging • normal","Energy Horizon • two waves"){requestIsland("demo_charge")}
-                button("Charging • fast","Energy Horizon • three waves"){requestIsland("demo_fast")}
+                button("Charging • normal","Horizon • two light pulses"){requestIsland("demo_charge")}
+                button("Charging • fast","Horizon • three light pulses"){requestIsland("demo_fast")}
                 toggle("Fast charging preview","DEV only • display at least Fast while charging; not measured adapter power","dev_fast_preview",false)
                 button("Music • Atmosphere","Simulated music player"){requestIsland("demo_music")}
-                button("Charging • superfast","Energy Horizon • four waves, simulated"){requestIsland("demo_super")}
-                button("Charging • slow","Energy Horizon • one wave, simulated"){requestIsland("demo_slow")}
+                button("Charging • superfast","Horizon • four light pulses, simulated"){requestIsland("demo_super")}
+                button("Charging • slow","Horizon • one light pulse, simulated"){requestIsland("demo_slow")}
                 button("Wi-Fi connection","Sample network: NEXORA Lab"){requestIsland("demo_wifi")}
                 button("Bluetooth connection","Sample accessory: NEXORA Buds"){requestIsland("demo_bluetooth")}
                 button("Wake Signature","Sample locked capsule"){requestIsland("demo_lock")}
