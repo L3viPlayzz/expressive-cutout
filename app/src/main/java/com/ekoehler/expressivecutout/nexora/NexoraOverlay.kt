@@ -178,6 +178,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private fun chargeVisible()=current?.eventType=="CHARGING_STARTED" && current?.demoId==null && (expanded || flash?.eventType=="CHARGING_STARTED")
     private var chargeJob:Job?=null
     private var chargeSession=0
+    /** Cancel sampling and discard measurements whenever the selected charge session ends. */
+    private fun stopChargeSampling(){
+        chargeJob?.cancel();chargeJob=null
+        measuredWatts=null;chargeSamples.clear();chargeRate=ChargeRate.UNKNOWN
+    }
     private val batteryManager=service.getSystemService(android.os.BatteryManager::class.java)
     private fun updateChargeRate(){
         if(chargeJob?.isActive==true)return
@@ -233,7 +238,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         plugged=plugType!=0
         batteryVoltage=intent.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE,-1)
         batteryStatus=intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1)
-        if(oldPlug!=plugType || oldStatus!=batteryStatus){chargeSession++;chargeRate=ChargeRate.UNKNOWN;chargeSamples.clear();measuredWatts=null;chargeJob?.cancel();chargeJob=null}
+        if(oldPlug!=plugType || oldStatus!=batteryStatus){chargeSession++;stopChargeSampling()}
         if(oldPlug!=0 && !plugged){pending.removeAll{it.second.eventType=="CHARGING_STARTED" && it.second.demoId==null};if(flash?.eventType=="CHARGING_STARTED" && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}}
     }
     private var flashUntil = 0L
@@ -324,7 +329,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if (intent?.action == android.content.Intent.ACTION_SCREEN_OFF) {
                 handler.removeCallbacks(refresh)
                 displayVisible=false
-                chargeJob?.cancel()
+                stopChargeSampling()
                 pending.clear();  hadLockedScreen=keyguard.isDeviceLocked || keyguard.isKeyguardLocked
                 flash = null; expanded = false; browsing = false; current = null; autoCollapseAt = 0L; autoFocus = null
                 inboxOpen=false;cancelNotchGesture();removeNotch();remove()
@@ -700,12 +705,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
         renderQueued=false
         displayVisible=displayAwake()
         if ((!enabled("enabled") && NexoraCalibration.mode.value == 0) || !displayVisible || service.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) {
-            chargeJob?.cancel();chargeJob=null;measuredWatts=null;current=null;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();performance.resetCadence()
+            stopChargeSampling();current=null;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();performance.resetCadence()
             inboxOpen=false;cancelNotchGesture();removeNotch();flash = null; pending.clear();  expanded = false; browsing = false; autoCollapseAt=0L; autoFocus=null; remove(); return
         }
         syncPerformance()
         val all = cards()
-        if(all.none{it.kind=="energy"}){chargeJob?.cancel();chargeJob=null;measuredWatts=null}
+        if(all.none{it.kind=="energy"})stopChargeSampling()
         if (all.isEmpty()) { selection=0; selectedId=null; autoFocus=null; browsing=false; expanded=false; current=null; hide();syncNotch();return }
         removeNotch()
         val focus=autoFocus
@@ -738,7 +743,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val screenWidth = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width()
             else service.resources.displayMetrics.widthPixels
         val cutout = compatibleCutout(screenWidth)
-        if(cutout==null && !enabled("floating_fallback")){chargeJob?.cancel();chargeJob=null;measuredWatts=null;removeNotch();remove();return}
+        if(cutout==null && !enabled("floating_fallback")){stopChargeSampling();removeNotch();remove();return}
         val floating=cutout==null
         if(floating!=floatingPlacement){remove();floatingPlacement=floating}
         val v = panel ?: IslandView().also { panel = it }
@@ -776,7 +781,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         v.card = next
         v.hasIndicator=hasIndicator
         if(chargeVisible())updateChargeRate()
-        else {chargeJob?.cancel();chargeJob=null;measuredWatts=null;chargeSamples.clear();chargeRate=ChargeRate.UNKNOWN}
+        else stopChargeSampling()
         v.updateAssets()
         v.count = all.size
         v.index = selection
@@ -849,6 +854,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         displayListenerRegistered=false
         if (screenReceiverRegistered) runCatching { service.unregisterReceiver(screenReceiver) }
         screenReceiverRegistered = false
+        stopChargeSampling()
         scope.cancel()
         performance.resetCadence();AdaptivePerformanceStatus.clear();iconCache.evictAll();accentCache.evictAll();inboxSource=null;inboxFiltered=emptyList();inboxRows=emptyList();pending.clear();current=null;flash=null
         cancelNotchGesture();removeNotch();remove()
@@ -1018,7 +1024,6 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private val currentMeasure=PathMeasure()
         private val currentSegment=Path()
         private val cameraMask=Path()
-        private val horizonBolt=LinearGradient(0f,1f,1f,0f,0xFF269C7D.toInt(),0xFFE5FFF7.toInt(),Shader.TileMode.CLAMP)
         private val wifiSilk=LinearGradient(-12f,0f,12f,0f,intArrayOf(0xFF458AC8.toInt(),0xFFE5FAFF.toInt(),0xFF87D6FF.toInt()),null,Shader.TileMode.CLAMP)
         private val silkReveal=LinearGradient(0f,0f,1f,0f,intArrayOf(0x00B79FFF,0x40B79FFF,0x00B79FFF),null,Shader.TileMode.CLAMP)
         private val handset=Path().apply { moveTo(-7f,-9f);quadTo(-10f,-9f,-10f,-6f);cubicTo(-9f,2f,-2f,9f,6f,10f);quadTo(9f,10f,9f,7f);lineTo(9f,4f);quadTo(9f,3f,7f,3f);lineTo(3f,1f);lineTo(0f,4f);quadTo(-4f,2f,-6f,-2f);lineTo(-3f,-5f);lineTo(-5f,-9f);close() }
@@ -1034,9 +1039,6 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private val waveHeights = floatArrayOf(8f,16f,23f,15f,7f)
         private val albumSource = Rect()
         private var began = SystemClock.uptimeMillis()
-        private var rateAt=0L
-        fun rateConfirmed(){rateAt=SystemClock.uptimeMillis();invalidate()}
-        private fun rateAge()=if(rateAt==0L)10f else (SystemClock.uptimeMillis()-rateAt)/1000f
         private var pageBegan=0L
         private var pageDirection=1
         fun pageTransition(direction:Int){pageDirection=direction;pageBegan=SystemClock.uptimeMillis();invalidate()}
@@ -1120,7 +1122,6 @@ class NexoraOverlay(private val service: AccessibilityService) {
         fun enter() {
             cancelInput()
             began = SystemClock.uptimeMillis()
-            rateAt=0L
             invalidate()
         }
         private fun color(c: Int, a: Int = 255) { paint.color = c; paint.alpha = a; paint.style = Paint.Style.FILL; paint.shader = null }

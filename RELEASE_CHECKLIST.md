@@ -73,3 +73,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - All existing NEXORA TSV keys have ten nonblank language columns; CI rejects duplicate keys, incomplete rows and empty translations. Human linguistic review and screen clipping checks remain required.
 - Retain current release shrinker configuration pending a separate signed-device validation of R8/reflection-sensitive code. No new permissions or dependencies.
 - Final candidate version 1.3.0-rc15, versionCode 25. Promote only after CI, device acceptance and Play publisher checks.
+
+## Final security and cleanup follow-up
+- Verify screen-off, unplug, card dismissal, rotation and service stop discard old charge samples and cancel measurement. Verify next session starts without stale wattage.
+- Quick Reply rejects fully and partially obscured Send touches; verify keyboard, legitimate accessibility interactions and Android 10/17 devices.
+- Dependabot configuration requests weekly Gradle and Actions dependency checks; confirm repository settings, alerts and generated PRs before release. This is not a completed vulnerability scan.

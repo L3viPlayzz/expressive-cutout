@@ -115,6 +115,10 @@ class QuickReplyActivity:ComponentActivity(){
         val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
         actions.addView(cancel);actions.addView(send);root.addView(actions)
         editor.doAfterTextChanged{send.isEnabled=!sending && QuickReplyPolicy.validText(it?.toString().orEmpty())}
+        send.setOnTouchListener{_,event->
+            // Reject partial obscuration as well as direct overlay touches on Android 10+.
+            (event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
+        }
         send.setOnClickListener{
             val value=editor.text?.toString().orEmpty()
             if(sending || !QuickReplyPolicy.validText(value))return@setOnClickListener
@@ -130,7 +134,7 @@ class QuickReplyActivity:ComponentActivity(){
                     Toast.makeText(this@QuickReplyActivity,"Reply handed to "+chosen.appName,Toast.LENGTH_SHORT).show()
                     finish()
                 }else{
-                    Toast.makeText(this@QuickReplyActivity,"Reply unavailable; notification changed",Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@QuickReplyActivity,tr("Reply unavailable; notification changed"),Toast.LENGTH_LONG).show()
                     finish()
                 }
             }
