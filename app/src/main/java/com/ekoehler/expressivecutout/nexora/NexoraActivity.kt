@@ -590,7 +590,6 @@ class NexoraActivity : Activity() {
                 pageFrame("Open-source licenses","Copyright and source code")
                 add(label("NEXORA includes modified code from Expressive Cutout by Evan Koehler and contributors. NEXORA modifications by L3viPlayzz. Distributed under GNU General Public License v3.0, without warranty.",14f,muted))
                 button("NEXORA source code","Corresponding source and full GPL-3.0 license"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/tree/nexora-momentum")))}
-                button("Original project","Expressive Cutout • upstream source"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/EvanKoe/expressive-cutout")))}
                 button("Full license","GNU General Public License v3.0"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/blob/nexora-momentum/LICENSE")))}
                 button("Back","About NEXORA"){go("about")}
             }
