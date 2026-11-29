@@ -405,6 +405,22 @@ class NexoraActivity : Activity() {
                 button("Send test notification","Actual local Android notification"){postTest{TestNotifier.send(this)}}
                 button("Multiple notifications","Exercise the inbox and queue"){postTest{TestNotifier.sendPair(this)}}
                 button("Download progress","Exercise live progress"){postTest{TestNotifier.sendProgress(this)}}
+                heading("ADAPTIVE CALL • EXPERIMENTAL")
+                add(label("Real call only. Start while a connected call is active and the system call chip is visible. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
+                add(label(DevCallChipProbe.report,13f,white))
+                button("Test system call chip","Temporarily hide the original chip • Shizuku required"){
+                    DevCallChipProbe.start(applicationContext)
+                    Toast.makeText(this,DevCallChipProbe.report,Toast.LENGTH_LONG).show()
+                    drawPage()
+                }
+                button("Restore system call chip","Clear only the temporary test flag"){
+                    DevCallChipProbe.restore(applicationContext);drawPage()
+                }
+                button("Refresh call chip result","Read the latest test status"){drawPage()}
+                button("Copy call chip report","Copy API status without caller details"){
+                    val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXORA call chip",DevCallChipProbe.report))
+                }
                 heading("CALL SIMULATION")
                 button("Incoming test call","No real call; answer and decline test buttons"){testCall(TestCaller.Kind.INCOMING)}
                 button("Connected test call","Test call duration"){testCall(TestCaller.Kind.CONNECTED)}
