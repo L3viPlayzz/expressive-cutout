@@ -107,6 +107,7 @@ object TestNotifier {
 
         if (canPost(context)) {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
         }
 
         val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
@@ -196,6 +197,7 @@ object TestNotifier {
 
         if (canPost(context)) {
             NotificationManagerCompat.from(context).notify(MULTILINE_NOTIFICATION_ID, notification)
+            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
         }
 
         val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
@@ -263,6 +265,7 @@ object TestNotifier {
 
         if (canPost(context)) {
             NotificationManagerCompat.from(context).notify(PLAIN_NOTIFICATION_ID, notification)
+            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
         }
 
         val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
@@ -320,6 +323,7 @@ object TestNotifier {
 
         if (canPost(context)) {
             NotificationManagerCompat.from(context).notify(SECOND_NOTIFICATION_ID, notification)
+            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
         }
 
         val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
@@ -393,7 +397,7 @@ object TestNotifier {
                     ?: appContext.getString(R.string.app_name)
                 val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(0L)
 
-                IslandEventBus.emit(
+                if(!canPost(appContext) || !com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)IslandEventBus.emit(
                     CutoutSignal.Notification(
                         packageName = appContext.packageName,
                         title = displayTitle,

@@ -1,5 +1,6 @@
 package com.ekoehler.expressivecutout.service
 
+import com.ekoehler.expressivecutout.BuildConfig
 import android.app.KeyguardManager
 import android.app.Notification
 import android.content.ComponentName
@@ -100,6 +101,13 @@ class CutoutNotificationListenerService : NotificationListenerService() {
     private var currentMediaArtKey: String? = null
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private var recountJob:Job?=null
+    private val appNames=android.util.LruCache<String,String>(64)
+    private fun appName(pkg:String):String=appNames.get(pkg) ?: (NotificationHeaderResolver.resolveAppName(this,pkg) ?: pkg).also{appNames.put(pkg,it)}
+    private fun queueRecount(){
+        if(recountJob?.isActive==true)return
+        recountJob=scope.launch{delay(40L);if(instance===this@CutoutNotificationListenerService)publishUnreadCounts(runCatching{currentRanking}.getOrNull())}
+    }
 
     private val behaviourPreferences by lazy { BehaviourPreferences(this) }
 
@@ -188,11 +196,13 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         instance = this
         _bound.value = true
         observeBehaviour()
-        seedMediaArt()
-        publishUnreadCounts()
         // Registered up front, not when a call starts: a dialer's leftover call notification has to
         // be recognisable as stale on the very first post we see of it.
         traceCall("listener connected; call state registered=${callStateMonitor.start(::onCallStateIdle)}")
+        seedMediaArt()
+        val existing=runCatching{activeNotifications}.getOrNull().orEmpty()
+        existing.sortedBy{it.postTime}.forEach{item->runCatching{when{CallNotificationParser.isCall(item)->handleCall(item);TimerNotificationParser.isTimer(item)->handleTimer(item);else->Unit}}}
+        publishUnreadCounts(runCatching{currentRanking}.getOrNull())
     }
 
     /**
@@ -214,10 +224,16 @@ class CutoutNotificationListenerService : NotificationListenerService() {
      * [MainActivity] watches to know a rebind is needed.
      */
     override fun onListenerDisconnected() {
-        if (instance === this) instance = null
-        _bound.value = false
-        _unreadCounts.value = UnreadCounts()
-        NotificationInboxBus.update(emptyList())
+        resetListenerState()
+    }
+
+    private fun resetListenerState(){
+        recountJob?.cancel();recountJob=null
+        stopCallWatchdog();callStateMonitor.stop()
+        currentCallKey=null;currentTimerKey=null;currentMediaArtKey=null;appNames.evictAll()
+        if(instance!==this)return
+        instance=null;_bound.value=false;_unreadCounts.value=UnreadCounts()
+        NotificationInboxBus.update(emptyList());OnCallBus.update(null);RunningTimerBus.update(null);MediaArtBus.update(null)
     }
 
     /**
@@ -225,10 +241,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
      * effects mute.
      */
     override fun onDestroy() {
-        if (instance === this) instance = null
-        _bound.value = false
-        _unreadCounts.value = UnreadCounts()
-        NotificationInboxBus.update(emptyList())
+        resetListenerState()
         // Drop the effects mute by hand before the job that would have done it dies with the scope:
         // a fetch-back caught mid-flight by a teardown must not leave the device silent.
         if (mutedReturns > 0) setEffectsMuted(false)
@@ -555,8 +568,9 @@ class CutoutNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
-        processPosted(sbn, rankingMap)
-        publishUnreadCounts(rankingMap)
+        if(instance!==this)return
+        runCatching{processPosted(sbn,rankingMap)}.onFailure{Log.w(TAG,"Notification parsing failed",it)}
+        queueRecount()
     }
 
     /** The posted-notification handling proper, split out so [onNotificationPosted] can recount after any early return. */
@@ -606,7 +620,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
         val progress = getProgressDataOrNull(sbn)
-        val appName = NotificationHeaderResolver.resolveAppName(this, notification.packageName)
+        val appName = appName(notification.packageName)
         val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(notification.postTime)
 
         // A notification the island already finished with, coming back on the same content: drop it
@@ -662,8 +676,8 @@ class CutoutNotificationListenerService : NotificationListenerService() {
      */
     fun isSilentNotification(sbn: StatusBarNotification, rankingMap: RankingMap? = null): Boolean {
         val ranking = Ranking()
-        val found = (rankingMap != null && rankingMap.getRanking(sbn.key, ranking)) ||
-            (currentRanking != null && currentRanking.getRanking(sbn.key, ranking))
+        val found = runCatching{(rankingMap != null && rankingMap.getRanking(sbn.key, ranking)) ||
+            (currentRanking != null && currentRanking.getRanking(sbn.key, ranking))}.getOrDefault(false)
         if (found) {
             val importance = ranking.importance
             val isAmbient = ranking.isAmbient
@@ -688,6 +702,8 @@ class CutoutNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if(instance!==this)return
+        sbn?.key?.let{NotificationInboxBus.remove(it)}
         if (sbn != null && CallNotificationParser.isCall(sbn)) {
             traceCall("removed key=${sbn.key} pkg=${sbn.packageName}")
         }
@@ -703,12 +719,16 @@ class CutoutNotificationListenerService : NotificationListenerService() {
             MediaArtBus.update(null)
         }
         super.onNotificationRemoved(sbn)
-        publishUnreadCounts(runCatching { currentRanking }.getOrNull())
+        queueRecount()
+    }
+
+    override fun onNotificationRankingUpdate(rankingMap:RankingMap?){
+        if(instance===this)queueRecount()
     }
 
     /**
      * Recounts the notifications on the panel that the island would surface and publishes them to
-     * [unreadCounts]. Only counts, never reads a title or body.
+     * [unreadCounts] and the in-memory inbox snapshot.
      */
     private fun publishUnreadCounts(rankingMap: RankingMap? = null) {
         val active = runCatching { activeNotifications }.getOrNull()
@@ -716,28 +736,25 @@ class CutoutNotificationListenerService : NotificationListenerService() {
             Log.w(TAG, "activeNotifications unavailable; keeping previous unread counts")
             return
         }
-        val surfaced = active.filter { it.shouldSurface() }
-        _unreadCounts.value = UnreadCounts(
-            all = surfaced.size,
-            nonSilent = surfaced.count { !isSilentNotification(it, rankingMap) },
-        )
-        NotificationInboxBus.update(
-            surfaced.sortedByDescending { it.postTime }.map { sbn ->
+        val surfaced = active.filter { it.shouldSurface() && !CallNotificationParser.isCall(it) && !TimerNotificationParser.isTimer(it) }
+        val rows=surfaced.sortedByDescending { it.postTime }.map { sbn ->
+                val progress=getProgressDataOrNull(sbn)
                 InboxNotification(
                     key = sbn.key,
                     packageName = sbn.packageName,
-                    appName = NotificationHeaderResolver.resolveAppName(this, sbn.packageName) ?: sbn.packageName,
+                    appName = appName(sbn.packageName),
                     title = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)
-                        ?.toString()?.takeIf { it.isNotBlank() }.orEmpty(),
+                        ?.toString()?.take(240)?.takeIf { it.isNotBlank() }.orEmpty(),
                     postTimeMs = sbn.postTime,
-                    progress = getProgressDataOrNull(sbn)?.takeIf { !it.isComplete && it.max > 0 }?.let { it.current.toFloat()/it.max },
-                    progressIndeterminate = getProgressDataOrNull(sbn)?.isIndeterminate == true,
+                    progress = progress?.takeIf { !it.isComplete && it.max > 0 }?.let { (it.current.toFloat()/it.max).coerceIn(0f,1f) },
+                    progressIndeterminate = progress?.isIndeterminate == true,
                     silent = isSilentNotification(sbn,rankingMap),
                     body = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.take(240).orEmpty(),
                     clearable = sbn.isClearable && sbn.notification.flags and Notification.FLAG_ONGOING_EVENT == 0,
                 )
-            },
-        )
+            }
+        _unreadCounts.value=UnreadCounts(rows.size,rows.count{!it.silent})
+        NotificationInboxBus.update(rows)
     }
 
     /**
@@ -967,7 +984,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
      * group summaries, and the ongoing-but-unclearable ones that are plumbing rather than news.
      */
     private fun StatusBarNotification.shouldSurface(): Boolean {
-        if (packageName == this@CutoutNotificationListenerService.packageName) {
+        if (packageName == this@CutoutNotificationListenerService.packageName && !(BuildConfig.NEXORA_DEV && id in 4711..4715)) {
             return false
         }
 
@@ -1006,7 +1023,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         private const val TRACE_HOLDS = false
 
         /** Traces how a call is picked up and let go, for diagnosing a dialer that misreports one. */
-        private const val TRACE_CALLS = true
+        private const val TRACE_CALLS = false
 
         /**
          * How long after a hold the notification is checked for having actually left the active

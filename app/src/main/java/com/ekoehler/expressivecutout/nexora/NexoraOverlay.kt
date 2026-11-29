@@ -35,10 +35,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = service.getSharedPreferences("nexora", Context.MODE_PRIVATE)
-    private val density = service.resources.displayMetrics.density
+    private var density = service.resources.displayMetrics.density
     private val performance=AdaptivePerformance(service)
     private var floatingPlacement=false
-    private fun displayHz()=displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+    private var cachedDisplayHz=60f
+    private fun displayHz()=cachedDisplayHz
+    private fun updateDisplayHz(){cachedDisplayHz=displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate?.takeIf{it.isFinite() && it>=24f} ?: 60f}
     private fun syncPerformance(force:Boolean=false){
         if(performance.refresh(displayHz(),force))applyPerformance()
     }
@@ -69,7 +71,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var notchStartY=0f
     private var notchStartTime=0L
     private var notchTravel=0f
-    private fun notchAllowed()=enabled("enabled") && enabled("notch_inbox") && displayAwake() && !keyguard.isKeyguardLocked && !ringing() && NexoraCalibration.mode.value==0 && service.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT
+    private fun notchAllowed()=enabled("enabled") && enabled("notch_inbox") && enabled("inbox") && enabled("notifications") && !focused() && displayAwake() && !keyguard.isKeyguardLocked && !ringing() && NexoraCalibration.mode.value==0 && service.resources.configuration.orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT
     private fun cancelNotchGesture(){notchOwner=null}
     private fun notchTouch(owner:View,e:MotionEvent):Boolean{
         if(!notchAllowed()){cancelNotchGesture();return false}
@@ -94,9 +96,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
         return true
     }
     private var inboxRows:List<InboxNotification> = emptyList()
-    private fun eligibleInbox()=if(!focused() && enabled("inbox") && enabled("notifications")) NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (enabled("silent_notifications") || !it.silent)} else emptyList()
+    private var inboxSource:List<InboxNotification>?=null
+    private var inboxMuted:Set<String>?=null
+    private var inboxSilent=false
+    private var inboxFiltered:List<InboxNotification> = emptyList()
+    private fun eligibleInbox():List<InboxNotification>{
+        if(focused() || !enabled("inbox") || !enabled("notifications")){inboxSource=null;inboxFiltered=emptyList();return emptyList()}
+        val source=NotificationInboxBus.items.value;val silent=enabled("silent_notifications")
+        if(source!==inboxSource || mutedApps!=inboxMuted || silent!=inboxSilent){inboxSource=source;inboxMuted=mutedApps;inboxSilent=silent;inboxFiltered=source.filter{it.packageName !in mutedApps && (silent || !it.silent)}}
+        return inboxFiltered
+    }
     private fun openInbox(){
-        if(ringing() || keyguard.isKeyguardLocked || !enabled("enabled") || !displayAwake())return
+        if(ringing() || focused() || keyguard.isKeyguardLocked || !enabled("enabled") || !displayAwake())return
         val rows=eligibleInbox()
         if(rows.isEmpty())return
         inboxOpen=true;inboxScroll=0f;flash=null;flashUntil=0L;browsing=false;expanded=true;autoCollapseAt=0L;autoFocus="inbox";selectedId=null
@@ -212,6 +223,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         batteryVoltage=intent.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE,-1)
         batteryStatus=intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS,-1)
         if(oldPlug!=plugType || oldStatus!=batteryStatus){chargeSession++;chargeRate=ChargeRate.UNKNOWN;measuredWatts=null;chargeJob?.cancel();chargeJob=null}
+        if(oldPlug!=0 && !plugged){pending.removeAll{it.second.eventType=="CHARGING_STARTED" && it.second.demoId==null};if(flash?.eventType=="CHARGING_STARTED" && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}}
     }
     private var flashUntil = 0L
     private var autoCollapseAt = 0L
@@ -262,7 +274,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var screenWidthPx = 0
     private val refresh = Runnable { render() }
     private val queuedRender=Runnable{render()}
-    private fun scheduleRender(){handler.removeCallbacks(queuedRender);handler.post(queuedRender)}
+    private var renderQueued=false
+    private fun scheduleRender(){if(!renderQueued){renderQueued=true;handler.post(queuedRender)}}
     private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key=="performance_override")syncPerformance(true);reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled();NexoraCalibration.integrationEnabled.value=enabled("enabled");scheduleRender() }
     private val displayManager = service.getSystemService(android.hardware.display.DisplayManager::class.java)
     private var displayListenerRegistered = false
@@ -276,6 +289,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         override fun onDisplayRemoved(id:Int){if(id==Display.DEFAULT_DISPLAY){removeNotch();remove()}}
         override fun onDisplayChanged(id:Int){
             if(id==Display.DEFAULT_DISPLAY) {
+                updateDisplayHz()
                 if(!displayAwake()) { displayVisible=false; handler.removeCallbacks(refresh); cancelNotchGesture();removeNotch();remove() }
                 else render()
             }
@@ -326,7 +340,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
 
     fun start() {
-        syncPerformance(true)
+        updateDisplayHz();syncPerformance(true)
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         NexoraCalibration.integrationEnabled.value=enabled("enabled")
         hadLockedScreen=keyguard.isDeviceLocked
@@ -389,7 +403,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         detail.ifBlank{badge.orEmpty()}, accent,
                         progress=if(charging)pct?.div(100f) else null, settingsAction=signal.payload.actionIntentAction,eventType=t,badge=badge))
                 }
-                is CutoutSignal.SystemEnded -> Unit
+                is CutoutSignal.SystemEnded -> {
+                    val type=signal.type.name
+                    pending.removeAll{it.second.eventType==type}
+                    if(flash?.eventType==type){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;scheduleRender()}
+                }
                 is CutoutSignal.Music -> {
                     mediaIntent = signal.contentIntent
                     if(!focused() && prefs.getBoolean("music",true) && signal.packageName !in mutedApps && !keyguard.isKeyguardLocked && !hidePlayer(signal.packageName) && current?.kind!="music") openLive("music")
@@ -434,7 +452,20 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val previous=foregroundPackage;foregroundPackage=pkg
             if(inboxOpen && previous!=null && pkg!=null && previous!=pkg && pkg!=service.packageName){closeInbox()}else scheduleRender()
         } }
-        scope.launch { NowPlayingBus.state.collect { scheduleRender() } }
+        scope.launch { NowPlayingBus.state.collect { if(it==null)mediaIntent=null;scheduleRender() } }
+        scope.launch { MediaArtBus.state.collect { if(current?.kind=="music")scheduleRender() } }
+        scope.launch { CutoutNotificationListenerService.bound.collect { connected ->
+            if(!connected){
+                pending.removeAll{it.second.key!=null && it.second.demoId==null}
+                if(flash?.kind in listOf("message","progress") && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}
+                inboxOpen=false;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();progressKeys.clear();scheduleRender()
+            }
+        } }
+        scope.launch { NotificationInboxBus.removed.collect { key ->
+            progressKeys.remove(key);pending.removeAll{it.second.key==key}
+            if(flash?.key==key){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null}
+            scheduleRender()
+        } }
         scope.launch { OnCallBus.state.collect { call ->
             val incoming = call?.ongoing == false
             if (incoming && !wasRinging) {
@@ -450,7 +481,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(call==null){callActions=emptyList();callIntent=null}
             render()
         } }
-        scope.launch { RunningTimerBus.state.collect { scheduleRender() } }
+        scope.launch { RunningTimerBus.state.collect { if(it==null)timerIntent=null;scheduleRender() } }
         scope.launch { DeviceLockBus.locked.collect { locked ->
             if(locked){inboxOpen=false;inboxRows=emptyList();cancelNotchGesture();removeNotch();hadLockedScreen=true;flash=null;pending.clear();browsing=false;expanded=false;autoCollapseAt=0L;autoFocus=null}
             else if(hadLockedScreen)confirmedUnlock()
@@ -465,7 +496,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
     private fun openLive(kind: String) {
         if(!enabled("enabled") || !displayAwake() || (keyguard.isKeyguardLocked && kind!="call"))return
-        if(ringing() && kind!="call"){scheduleRender();return}
+        if(kind!="call" && (ringing() || (flash?.kind=="energy" && SystemClock.uptimeMillis()<flashUntil))){scheduleRender();return}
         inboxOpen=false;flash=null; flashUntil=0L
         autoFocus=kind
         browsing=false
@@ -653,8 +684,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
         reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled()
         handler.removeCallbacks(refresh)
         handler.removeCallbacks(queuedRender)
+        renderQueued=false
         displayVisible=displayAwake()
         if ((!enabled("enabled") && NexoraCalibration.mode.value == 0) || !displayVisible || service.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) {
+            chargeJob?.cancel();chargeJob=null;measuredWatts=null;current=null;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();performance.resetCadence()
             inboxOpen=false;cancelNotchGesture();removeNotch();flash = null; pending.clear();  expanded = false; browsing = false; autoCollapseAt=0L; autoFocus=null; remove(); return
         }
         syncPerformance()
@@ -685,14 +718,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(lockIndex>=0){selection=lockIndex;if(all[lockIndex].kind=="lock")expanded=false}
         }
         val next = all[selection]
-        val changed = current?.identity()!=next.identity() || (next.kind=="music" && current?.title!=next.title)
+        val changed = current?.identity()!=next.identity() || ((next.kind=="music" || next.kind=="message") && (current?.title!=next.title || current?.detail!=next.detail))
         if(changed && autoCollapseAt==0L && !ringing() && !browsing && !inboxOpen && flash==null)expanded=false
         current = next
         selectedId=next.identity()
         val screenWidth = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width()
             else service.resources.displayMetrics.widthPixels
         val cutout = compatibleCutout(screenWidth)
-        if(cutout==null && !enabled("floating_fallback")){removeNotch();remove();return}
+        if(cutout==null && !enabled("floating_fallback")){chargeJob?.cancel();chargeJob=null;measuredWatts=null;removeNotch();remove();return}
         val floating=cutout==null
         if(floating!=floatingPlacement){remove();floatingPlacement=floating}
         val v = panel ?: IslandView().also { panel = it }
@@ -794,7 +827,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         panel?.let { it.cancelInput();it.animate().cancel(); runCatching { wm.removeViewImmediate(it) } }
         panel = null; params = null
     }
-    fun onOrientationChanged(orientation: Int) { cancelNotchGesture();removeNotch();remove(); render() }
+    fun onOrientationChanged(orientation: Int) { density=service.resources.displayMetrics.density;updateDisplayHz();iconCache.evictAll();accentCache.evictAll();cancelNotchGesture();removeNotch();remove();render() }
     fun stop() {
         handler.removeCallbacksAndMessages(null)
         NexoraCalibration.integrationEnabled.value=false
@@ -804,7 +837,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if (screenReceiverRegistered) runCatching { service.unregisterReceiver(screenReceiver) }
         screenReceiverRegistered = false
         scope.cancel()
-        performance.resetCadence();AdaptivePerformanceStatus.clear();iconCache.evictAll();accentCache.evictAll()
+        performance.resetCadence();AdaptivePerformanceStatus.clear();iconCache.evictAll();accentCache.evictAll();inboxSource=null;inboxFiltered=emptyList();inboxRows=emptyList();pending.clear();current=null;flash=null
         cancelNotchGesture();removeNotch();remove()
     }
     private fun swipe(delta: Int,fromNotch:Boolean=false) {
@@ -946,7 +979,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
             musicRail=LinearGradient(0f,0f,1f,0f,intArrayOf(secondary,albumTint,blend(albumTint,Color.WHITE,.65f)),null,Shader.TileMode.CLAMP)
         }
         private var cachedPhoto:android.graphics.Bitmap?=null
-        fun updateAssets(){val next=if(preview || card.demoId!=null)null else NowPlayingBus.state.value?.albumArt?.asAndroidBitmap();if(next!==cachedAlbum){previousAlbum=cachedAlbum;previousAtmosphere=musicAtmosphere;albumChangedAt=SystemClock.uptimeMillis();cachedAlbum=next;refreshAlbumTint(next)};cachedPhoto=if(keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()}
+        fun updateAssets(){
+            val playing=if(card.kind=="music" && !preview && card.demoId==null)NowPlayingBus.state.value else null
+            val art=playing?.albumArt ?: playing?.let{player->MediaArtBus.state.value?.takeIf{it.packageName==player.packageName}?.art}
+            val next=art?.asAndroidBitmap()?.takeUnless{it.isRecycled}
+            if(next!==cachedAlbum){previousAlbum=if(card.kind=="music" && performance.tier!=PerformanceTier.LITE)cachedAlbum else null;previousAtmosphere=if(previousAlbum!=null)musicAtmosphere else null;albumChangedAt=SystemClock.uptimeMillis();cachedAlbum=next;refreshAlbumTint(next)}
+            if(card.kind!="music"){previousAlbum=null;previousAtmosphere=null}
+            cachedPhoto=if(card.kind!="call" || keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()?.takeUnless{it.isRecycled}
+        }
         private fun syncDrawOrigin(){val lp=params ?: return;drawX=NexoraPolicy.centeredDrawOffset(visualX,visualWidth,width.toFloat(),screenWidthPx/2f+lp.x);drawY=visualY-lp.y}
         var regionReady=false
             private set
@@ -1021,7 +1061,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private fun album(canvas: Canvas,x: Float,y: Float,s: Float,r: Float,bitmap:Bitmap?=cachedAlbum,opacity:Int=255) {
             rect.set(x,y,x+s,y+s)
             if(bitmap==null || bitmap.isRecycled) {
-                gradient(x,y,s,s)
+                gradient(x,y,s,s);paint.alpha=opacity
                 canvas.drawRoundRect(rect,r,r,paint)
                 paint.shader=null
             } else {
@@ -1270,7 +1310,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             canvas.translate(0f,dp(5f)*(1f-detailAlpha))
             val textX=dp(78f)
             val y=topHeight
-            val available=w-textX-dp(17f)
+            val available=(w-textX-dp(17f)).coerceAtLeast(0f)
             text(canvas,card.title,textX,y+dp(29f),17f,Color.WHITE,available,true)
             text(canvas,if(isEnergy)card.detail.ifBlank{"Power connected"} else if(unlocked)"Device unlocked" else "Unlock your device",textX,y+dp(48f),12f,0xFF9DA1AA.toInt(),available)
             if(isEnergy && card.title=="Charging")text(canvas,if(card.demoId!=null)"Simulated battery power" else "Battery power",textX,y+dp(61f),9f,0xFF9DA1AA.toInt(),available)
@@ -1382,7 +1422,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val radius=size/2f
             val motion=if(reducedMotion)1f else NexoraPolicy.phase(age,.03f,.40f)
             val caller=card.kind=="call"
-            val photo=if(caller)cachedPhoto else null
+            val photo=if(caller)cachedPhoto?.takeUnless{it.isRecycled} else null
             val icon=card.appIcon
             canvas.save();canvas.translate(x,y);canvas.scale(.87f+.13f*motion,.87f+.13f*motion)
             if(caller && ringing()){
@@ -1467,11 +1507,13 @@ class NexoraOverlay(private val service: AccessibilityService) {
             fusionMatrix.setScale(radius,radius);fusionMatrix.postTranslate(dp(31f),topHeight+dp(27f))
             fusionShader.setLocalMatrix(fusionMatrix);color(Color.WHITE,(255*e*f).toInt());paint.shader=fusionShader;canvas.drawRect(0f,0f,w,h,paint);paint.shader=null
         }
+        private var previousEffectHz=0f
         private fun requestEffectFrame(){
             if(!displayVisible || !isAttachedToWindow)return
             val hz=PerformancePolicy.effectHz(performance.tier,displayHz())
             val interval=1000f/hz
             if(geometry?.isRunning==true){performance.resetCadence();return}
+            previousEffectHz=hz
             performance.requested(SystemClock.uptimeMillis(),interval)
             if(hz>=displayHz()-.5f)postInvalidateOnAnimation() else postInvalidateDelayed(interval.toLong().coerceAtLeast(1L))
         }
@@ -1480,7 +1522,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(!displayVisible || !isAttachedToWindow)return
             syncPerformance()
             if(geometry?.isRunning==true)performance.resetCadence() else if(performance.frame(SystemClock.uptimeMillis()))applyPerformance()
-            if(BuildConfig.NEXORA_DEV && NexoraDiagnostics.enabled)NexoraDiagnostics.frame(System.nanoTime(),display?.refreshRate ?: 60f)
+            if(BuildConfig.NEXORA_DEV && NexoraDiagnostics.enabled)NexoraDiagnostics.frame(System.nanoTime(),if(geometry?.isRunning==true)displayHz() else previousEffectHz.takeIf{it>0f} ?: displayHz(),geometry?.isRunning==true || previousEffectHz>0f)
+            previousEffectHz=0f
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
             if(w<=0f || h<=0f)return
@@ -1514,14 +1557,15 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(card.kind=="music") {
                 if(w>dp(105f)) musicLayout(canvas,w,h,expansion,age)
                 if(!reducedMotion && (age<1.3f || preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true))requestEffectFrame()
+                else if(reducedMotion && open && NowPlayingBus.state.value?.isPlaying==true)postInvalidateDelayed(1000L)
                 return
             }
             if(card.kind=="energy" || card.kind=="unlock" || card.kind=="lock") {
                 signatureLayout(canvas,w,h,expansion,age)
-                if(age<2.35f && !reducedMotion)requestEffectFrame()
+                if(age<2.35f && !reducedMotion && (expansion>0f || geometry?.isRunning==true))requestEffectFrame()
                 return
             }
-            if (w < dp(82f)) { if(age<1.3f && !reducedMotion) requestEffectFrame(); return }
+            if (w < dp(82f)) { if(age<1.3f && !reducedMotion && geometry?.isRunning==true) requestEffectFrame(); return }
             val contentAlpha = ((w-dp(82f))/dp(38f)).coerceIn(0f,1f)
             if (contentAlpha < .999f) canvas.saveLayerAlpha(0f,0f,w,h,(contentAlpha*255).toInt()) else canvas.save()
             val left = dp(14f)

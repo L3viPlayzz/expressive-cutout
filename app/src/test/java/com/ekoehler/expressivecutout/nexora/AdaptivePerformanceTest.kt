@@ -20,6 +20,12 @@ class AdaptivePerformanceTest{
         assertEquals(144f,PerformancePolicy.effectHz(PerformanceTier.ULTRA,144f),0f)
         assertEquals(PerformanceTier.LITE,PerformancePolicy.lower(PerformanceTier.LITE))
     }
+    @Test fun cadenceUsesRequestedProfile(){
+        assertFalse(PerformancePolicy.lateInterval(34f,1000f/30f))
+        assertTrue(PerformancePolicy.lateInterval(34f,1000f/60f))
+        assertFalse(PerformancePolicy.lateInterval(500f,16.7f))
+        assertFalse(PerformancePolicy.lateInterval(Float.NaN,16.7f))
+    }
     @Test fun safePlacement(){
         assertTrue(PlacementPolicy.cameraFits(540f,35f,45f,45f,1080f,3f))
         assertFalse(PlacementPolicy.cameraFits(70f,35f,45f,45f,1080f,3f))

@@ -59,10 +59,18 @@ class MediaPlaybackMonitor(private val context: Context) {
 
     /** Whether the active-sessions listener is registered with Android. */
     private var registered = false
+    private var artOwner:MediaController?=null
+    private var artTitle:String?=null
+    private var artArtist:String?=null
+    private var artDirty=true
+    private var trackCache:ImageBitmap?=null
+    private var backgroundCache:ImageBitmap?=null
+    private var transportCache:MediaTransport?=null
+    private fun clearArtwork(){artOwner=null;artTitle=null;artArtist=null;artDirty=true;trackCache=null;backgroundCache=null;transportCache=null}
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-            rebind(controllers.orEmpty())
+            if(registered)rebind(controllers.orEmpty())
         }
 
     /**
@@ -108,18 +116,19 @@ class MediaPlaybackMonitor(private val context: Context) {
             registered = true
             rebind(controllers)
         }.onFailure { error ->
-            registered = false
+            unregister(manager)
             runCatching { manager.removeOnActiveSessionsChangedListener(sessionsListener) }
             Log.w(TAG, "Media session access unavailable", error)
         }
     }
 
     private fun unregister(manager: MediaSessionManager) {
-        if (!registered) return
+        clearPendingShow();clearArtwork()
+        if (!registered && watched.isEmpty())return
         runCatching { manager.removeOnActiveSessionsChangedListener(sessionsListener) }
             .onFailure { Log.w(TAG, "Failed to unregister media session listener", it) }
         registered = false
-        watched.forEach { (controller, callback) -> controller.unregisterCallback(callback) }
+        watched.forEach { (controller, callback) -> runCatching{controller.unregisterCallback(callback)} }
         watched.clear()
         NowPlayingBus.update(null)
     }
@@ -134,23 +143,22 @@ class MediaPlaybackMonitor(private val context: Context) {
     /** Attach callbacks to newly active sessions and detach ones that have gone away. */
     private fun rebind(controllers: List<MediaController>) {
         val current = controllers.toSet()
-        watched.keys.filter { it !in current }.toList().forEach(::detach)
+        watched.keys.filter { it !in current }.toList().forEach{controller->watched.remove(controller)?.let{runCatching{controller.unregisterCallback(it)}}}
 
         controllers.filter { it !in watched }.forEach { controller ->
             val callback = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = sync()
-                override fun onMetadataChanged(metadata: MediaMetadata?) = sync()
+                override fun onMetadataChanged(metadata: MediaMetadata?) {if(controller==artOwner)artDirty=true;sync()}
                 override fun onSessionDestroyed() = detach(controller)
             }
-            watched[controller] = callback
-            controller.registerCallback(callback)
+            if(runCatching{controller.registerCallback(callback)}.isSuccess)watched[controller] = callback
         }
         sync()
     }
 
     /** Stops watching one controller and re-syncs, for a session that has gone away. */
     private fun detach(controller: MediaController) {
-        watched.remove(controller)?.let { controller.unregisterCallback(it) }
+        watched.remove(controller)?.let { runCatching{controller.unregisterCallback(it)} }
         sync()
     }
 
@@ -184,6 +192,7 @@ class MediaPlaybackMonitor(private val context: Context) {
 
         val primary = validControllers.firstOrNull { it.isPlaying } ?: validControllers.firstOrNull()
         if (primary == null) {
+            clearArtwork()
             NowPlayingBus.update(null)
             clearPendingShow()
             return
@@ -204,8 +213,14 @@ class MediaPlaybackMonitor(private val context: Context) {
         var title = rawTitle
         var artist = rawArtist
 
-        val trackArt = metadata?.trackArt()
-        val albumBackgroundArt = metadata?.albumBackgroundArt() ?: trackArt
+        if(primary!=artOwner || title!=artTitle || artist!=artArtist || artDirty){
+            if(primary!=artOwner || transportCache==null)transportCache=ControllerTransport(primary)
+            artOwner=primary;artTitle=title;artArtist=artist;artDirty=false
+            trackCache=runCatching{metadata?.trackArt()}.getOrNull()
+            backgroundCache=runCatching{metadata?.albumBackgroundArt()}.getOrNull() ?: trackCache
+        }
+        val trackArt=trackCache
+        val albumBackgroundArt=backgroundCache
 
         NowPlayingBus.update(
             NowPlaying(
@@ -215,7 +230,7 @@ class MediaPlaybackMonitor(private val context: Context) {
                 albumArt = trackArt,
                 albumBackgroundArt = albumBackgroundArt,
                 isPlaying = playing,
-                transport = ControllerTransport(primary),
+                transport = transportCache ?: ControllerTransport(primary),
                 progress = primary.progress(metadata, playing),
             ),
         )
@@ -263,7 +278,7 @@ class MediaPlaybackMonitor(private val context: Context) {
         val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0L }
         // A paused session keeps its position but must not creep; a player reporting a nonsense
         // speed while playing is treated as ordinary 1x rather than freezing the bar.
-        val speed = if (playing) state.playbackSpeed.takeIf { it > 0f } ?: 1f else 0f
+        val speed = if (playing) state.playbackSpeed.takeIf { it.isFinite() && it > 0f } ?: 1f else 0f
         return MediaProgress(
             positionMs = state.position.coerceAtLeast(0L),
             durationMs = duration,

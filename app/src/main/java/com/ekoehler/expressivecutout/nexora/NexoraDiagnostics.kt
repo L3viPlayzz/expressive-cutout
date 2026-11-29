@@ -24,10 +24,10 @@ internal object NexoraDiagnostics {
         if(events.size>=12)events.removeFirst()
         events.addLast(event)
     }
-    fun frame(now:Long,hz:Float) {
+    fun frame(now:Long,hz:Float,continuous:Boolean=true) {
         if(!enabled)return
         draws++
-        if(last!=0L){
+        if(last!=0L && continuous){
             val ms=(now-last)/1_000_000.0
             // Do not count deliberate idle gaps as missed frames.
             if(ms<=250.0 && ms>0){
@@ -41,7 +41,7 @@ internal object NexoraDiagnostics {
     fun lateIntervals()=late
     fun summary():String {
         if(count==0)return "Draws: $draws • No continuous intervals sampled"
-        return java.lang.String.format(java.util.Locale.ROOT,"Draws: %d • intervals: %d • mean %.2f ms • max %.2f ms • late %d",draws,count,sum/count,worst,late)
+        return java.lang.String.format(java.util.Locale.ROOT,"Draws: %d • continuous intervals: %d • mean %.2f ms • max %.2f ms • late %d",draws,count,sum/count,worst,late)
     }
     fun log():String=events.joinToString(" → ").ifBlank{"No events yet"}
 }

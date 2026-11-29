@@ -30,14 +30,15 @@ private const val MAX_ART_PX = 256
 /** Rasterises any [Drawable] (e.g. an app launcher icon) into an [ImageBitmap]. */
 fun Drawable.toImageBitmap(): ImageBitmap {
     if (this is BitmapDrawable) {
-        bitmap?.let { return it.asImageBitmap() }
+        bitmap?.let { return it.scaledToMax(MAX_ART_PX).asImageBitmap() }
     }
     val width = intrinsicWidth.takeIf { it > 0 } ?: MAX_ICON_PX
     val height = intrinsicHeight.takeIf { it > 0 } ?: MAX_ICON_PX
-    val bitmap = createBitmap(width, height)
+    val scale=(MAX_ART_PX.toFloat()/maxOf(width,height)).coerceAtMost(1f)
+    val bitmap = createBitmap((width*scale).toInt().coerceAtLeast(1),(height*scale).toInt().coerceAtLeast(1))
     val canvas = Canvas(bitmap)
-    setBounds(0, 0, canvas.width, canvas.height)
-    draw(canvas)
+    val old=android.graphics.Rect(bounds)
+    try{setBounds(0,0,canvas.width,canvas.height);draw(canvas)}finally{setBounds(old)}
     return bitmap.asImageBitmap()
 }
 
@@ -55,11 +56,14 @@ fun Icon.loadImageBitmapOrNull(context: Context): ImageBitmap? = runCatching {
  * longer be read (revoked permission, deleted file). Callers fall back to the default.
  */
 fun Uri.loadImageBitmapOrNull(context: Context): ImageBitmap? = runCatching {
-    context.contentResolver.openInputStream(this)?.use { stream ->
-        android.graphics.BitmapFactory.decodeStream(stream)
-            ?.scaledToIcon()
-            ?.asImageBitmap()
-    }
+    if(scheme !in setOf("content","file","android.resource"))return@runCatching null
+    val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
+    context.contentResolver.openInputStream(this)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)}
+    if(options.outWidth<=0 || options.outHeight<=0)return@runCatching null
+    var sample=1
+    while(maxOf(options.outWidth,options.outHeight)/sample>MAX_ART_PX*2 && sample<(1 shl 20))sample*=2
+    options.inSampleSize=sample;options.inJustDecodeBounds=false
+    context.contentResolver.openInputStream(this)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)?.scaledToIcon()?.asImageBitmap()}
 }.onFailure { Log.w(TAG, "Unable to load custom icon $this", it) }.getOrNull()
 
 private fun Bitmap.scaledToIcon(): Bitmap = scaledToMax(MAX_ICON_PX)
@@ -76,5 +80,5 @@ private fun Bitmap.scaledToMax(maxPx: Int): Bitmap {
     val longest = maxOf(width, height)
     if (longest <= maxPx) return this
     val scale = maxPx.toFloat() / longest
-    return Bitmap.createScaledBitmap(this, (width * scale).toInt(), (height * scale).toInt(), true)
+    return Bitmap.createScaledBitmap(this, (width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), true)
 }

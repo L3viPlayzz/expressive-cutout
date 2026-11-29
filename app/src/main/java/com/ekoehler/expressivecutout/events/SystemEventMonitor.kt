@@ -406,15 +406,15 @@ class SystemEventMonitor(
         )
 
         // These are all protected system broadcasts, so the receiver is exported.
-        ContextCompat.registerReceiver(
+        runCatching{ContextCompat.registerReceiver(
             context,
             broadcastReceiver,
             buildIntentFilter(),
             ContextCompat.RECEIVER_EXPORTED,
-        )
-        audioManager?.registerAudioDeviceCallback(audioDeviceCallback, null)
-        connectivityManager?.registerNetworkCallback(wifiRequest(), wifiCallback)
-        connectivityManager?.registerNetworkCallback(vpnRequest(), vpnCallback)
+        )}
+        runCatching{audioManager?.registerAudioDeviceCallback(audioDeviceCallback, null)}
+        runCatching{connectivityManager?.registerNetworkCallback(wifiRequest(), wifiCallback)}
+        runCatching{connectivityManager?.registerNetworkCallback(vpnRequest(), vpnCallback)}
 
         runCatching {
             val uri = Settings.Global.getUriFor(GLOBAL_ADB_WIFI_ENABLED)
@@ -440,9 +440,9 @@ class SystemEventMonitor(
         scope.cancel()
         runCatching { context.unregisterReceiver(broadcastReceiver) }
         runCatching { context.contentResolver.unregisterContentObserver(adbWifiObserver) }
-        audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
-        connectivityManager?.unregisterNetworkCallback(wifiCallback)
-        connectivityManager?.unregisterNetworkCallback(vpnCallback)
+        runCatching{audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)}
+        runCatching{connectivityManager?.unregisterNetworkCallback(wifiCallback)}
+        runCatching{connectivityManager?.unregisterNetworkCallback(vpnCallback)}
     }
 
     /** Checks wireless ADB setting and emits connect / disconnect events accordingly. */

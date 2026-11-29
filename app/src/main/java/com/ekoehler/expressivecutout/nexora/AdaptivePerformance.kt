@@ -29,6 +29,7 @@ internal object PerformancePolicy{
     fun lower(tier:PerformanceTier)=PerformanceTier.values()[(tier.ordinal-1).coerceAtLeast(0)]
     fun higher(tier:PerformanceTier)=PerformanceTier.values()[(tier.ordinal+1).coerceAtMost(PerformanceTier.ULTRA.ordinal)]
     fun effectHz(tier:PerformanceTier,displayHz:Float):Float=min(tier.effectsHz.toFloat(),displayHz.takeIf{it.isFinite() && it>=24f} ?: 60f)
+    fun lateInterval(gap:Float,expected:Float):Boolean=gap.isFinite() && expected.isFinite() && expected>0f && gap in (expected*1.65f)..250f
 }
 
 /** Main-thread, process-local. No timer, uploads, benchmark at startup or forced display mode. */
@@ -87,9 +88,9 @@ internal class AdaptivePerformance(context:Context){
         if(expectedMs<=0f || lastDraw<=0L){lastDraw=now;return false}
         val gap=(now-lastDraw).toFloat();lastDraw=now
         val expected=expectedMs;expectedMs=0f
-        if(gap<expected*.5f || gap>250f)return false
+        if(gap<expected*.5f || gap>250f){if(gap>250f)resetCadence();return false}
         intervals++
-        if(gap>expected*1.65f)late++
+        if(PerformancePolicy.lateInterval(gap,expected))late++
         if(intervals<48)return false
         val slow=late*100>=intervals*35
         val good=late*100<=intervals*10

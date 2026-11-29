@@ -59,6 +59,7 @@ class NexoraActivity : ComponentActivity() {
     private fun stopBenchmark(){benchmarkJob?.cancel();benchmarkJob=null;if(NexoraBenchmark.running){NexoraBenchmark.cancel();NexoraDiagnostics.reset(false);NexoraCalibration.requests.tryEmit("demo_clear")}}
     private fun runBenchmark(){
         if(!isDev || NexoraBenchmark.running)return
+        if(OnCallBus.state.value!=null){Toast.makeText(this,"End the call before benchmarking",Toast.LENGTH_SHORT).show();return}
         if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false) || prefs.getBoolean("focus_mode",false) || prefs.getBoolean("reduce_motion",false)){Toast.makeText(this,"Enable Island, disable Focus and Reduced motion first",Toast.LENGTH_LONG).show();return}
         sequenceJob?.cancel();benchmarkResult=null;NexoraDiagnostics.reset(true);NexoraBenchmark.start(pssMiB());drawPage()
         benchmarkJob=mainScope.launch{
@@ -88,7 +89,9 @@ class NexoraActivity : ComponentActivity() {
         calibrating=savedInstanceState?.getBoolean("calibrating") ?: false
         calibrationMode=savedInstanceState?.getInt("calibrationMode",1) ?: 1
         if(calibrating)drawCalibration() else drawPage()
-        statusJob=mainScope.launch{
+        mainScope.launch{CutoutAccessibilityService.bound.collect{if(!calibrating && page in setOf("home","access") && !isFinishing && !isDestroyed)drawPage()}}
+        mainScope.launch{CutoutNotificationListenerService.bound.collect{if(!calibrating && page in setOf("home","access") && !isFinishing && !isDestroyed)drawPage()}}
+        if(isDev)statusJob=mainScope.launch{
             ShizukuState.status.collect{state->
                 if(state==ShizukuStatus.READY && grantAfterConsent){grantAfterConsent=false;grantAll()}
                 else if(page=="access" && !granting && !isFinishing && !isDestroyed)drawPage()
@@ -439,7 +442,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Download progress","Exercise live progress"){postTest{TestNotifier.sendProgress(this)}}
                 heading("ADAPTIVE CALL • EXPERIMENTAL")
                 button("Active call mode",prefs.getString("active_call_mode","auto") ?: "auto"){go("activities")}
-                add(label("Real call only. Keep the NEXORA call tile visible and the Android chip visible. Turn off Use Android for active calls before testing. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
+                add(label("Real call only. Keep the NEXORA call tile visible and the Android chip visible. Select NEXORA for active calls before testing. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
                 add(label(DevCallChipProbe.report,13f,white))
                 button("Test system call chip","Temporarily hide the original chip • Shizuku required"){
                     DevCallChipProbe.start(applicationContext)
@@ -605,7 +608,7 @@ class NexoraActivity : ComponentActivity() {
                     requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,android.Manifest.permission.ACCESS_FINE_LOCATION),604)
                 }
                 add(label("Only connection labels are used. No location tracking or background location permission. Names are shown when Android makes them available.",13f,muted))
-                button("Refresh status","Recheck actual Android grants and Shizuku connection"){ShizukuState.refresh();drawPage()}
+                button("Refresh status","Recheck actual Android grants"){if(isDev)ShizukuState.refresh();if(Permissions.isNotificationAccessGranted(this) && !CutoutNotificationListenerService.bound.value)CutoutNotificationListenerService.requestRebind(this);drawPage()}
                 if(isDev)add(label("Shizuku is optional. Android or device restrictions may block individual grants; these remain available above.",13f,muted))
             }
             "statusbar"->{

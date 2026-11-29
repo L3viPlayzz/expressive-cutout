@@ -25,3 +25,11 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Centered camera on Pixel: preserve fixed-host motion; check Lite/Balanced/Ultra through DEV override; power saver and thermal/memory caps; no idle polling.
 - Off-center/wide cutouts use safe floating placement. Verify status bar and small displays manually. No claim of support for every custom ROM.
 - Compare actual draw cadence and memory under controlled workloads; target effect Hz is not GPU FPS.
+
+## RC8 optimization acceptance
+- Rebind notification listener during call, timer, progress and music. Verify live state restores without replaying old message previews.
+- Dismiss notification while its card is queued or expanded; verify dot, inbox and queue reconcile. Revoke listener access and verify no stale message content.
+- DEV real test notification with listener enabled must enter the actual Android listener pipeline once, and be clearable from inbox. Without the listener, direct simulation remains available.
+- Confirm app exclusion, Focus mode, ranking updates, album-art fallback and reduced-motion playback progress.
+- Verify memory and CPU with screen-off/idle and active playback, compare Lite/Balanced/Ultra under repeatable conditions. Benchmark cadence is relative to requested effect cadence, not physical GPU FPS.
+- Test real devices, especially Android 10 low-RAM/custom ROM, status bar touch clearance and Pixel fixed-host regression before release.
