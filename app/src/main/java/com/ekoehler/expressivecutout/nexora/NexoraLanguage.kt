@@ -17,8 +17,8 @@ internal object NexoraLanguage {
         val language=Locale.forLanguageTag(if(choice==null || choice==SYSTEM)systemTag else choice).language
         return language.takeIf{it in tags} ?: "en"
     }
-    fun systemTag()=resolve(SYSTEM,Resources.getSystem().configuration.locales[0].toLanguageTag())
-    fun current(context:Context)=resolve(chosen(context),Resources.getSystem().configuration.locales[0].toLanguageTag())
+    fun systemTag()=resolve(SYSTEM,Resources.getSystem().configuration.locales.let{if(it.isEmpty)"en" else it[0].toLanguageTag()})
+    fun current(context:Context)=resolve(chosen(context),Resources.getSystem().configuration.locales.let{if(it.isEmpty)"en" else it[0].toLanguageTag()})
     fun select(context:Context,tag:String){require(tag==SYSTEM || tag in tags);prefs(context).edit().putString(KEY,tag).apply();context.getSharedPreferences("nexora",Context.MODE_PRIVATE).edit().putString("language_refresh",tag).apply()}
     fun name(tag:String):String=if(tag==SYSTEM)"System language / Device language" else Locale.forLanguageTag(tag).let{it.getDisplayLanguage(it).replaceFirstChar{c->c.titlecase(it)}}
     @Synchronized private fun table(context:Context):Map<String,List<String>>{

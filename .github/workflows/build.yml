@@ -28,6 +28,20 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Validate offline translation table
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          rows = Path('app/src/main/assets/nexora_languages.tsv').read_text(encoding='utf-8').splitlines()
+          keys = set()
+          assert rows, 'Empty translation table'
+          for number, line in enumerate(rows, 1):
+              columns = line.split('\t')
+              assert len(columns) == 10 and all(c.strip() for c in columns), f'Incomplete translation row {number}'
+              assert columns[0] not in keys, f'Duplicate translation row {number}'
+              keys.add(columns[0])
+          print(f'Validated {len(keys)} translation keys across ten languages')
+          PY
       - name: Assemble edition
         run: ./gradlew assemble${{ matrix.variant }}Debug --no-daemon
       - name: Run unit tests

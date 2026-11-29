@@ -68,3 +68,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - RC14 rejects invalid music gesture geometry and invalid seek confirmations; avoids allocating a control list for each hit test. Stale reply tokens cannot consume a newer offer. DEV benchmark resets all request state.
 - Keep core live activities and configurable notch gestures. Legacy QuickControl references require a complete branch-wide reference check before deletion; no speculative feature removal.
 - RC15 remains the final polish candidate. Manual device testing, translations, Play policy declarations, signed AAB and publisher approval remain release gates.
+
+## RC15 final candidate
+- All existing NEXORA TSV keys have ten nonblank language columns; CI rejects duplicate keys, incomplete rows and empty translations. Human linguistic review and screen clipping checks remain required.
+- Retain current release shrinker configuration pending a separate signed-device validation of R8/reflection-sensitive code. No new permissions or dependencies.
+- Final candidate version 1.3.0-rc15, versionCode 25. Promote only after CI, device acceptance and Play publisher checks.

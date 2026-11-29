@@ -24,10 +24,10 @@ internal object PerformancePolicy{
             saver || availableMiB in 193..384 || thermal in 1..2 -> PerformanceTier.BALANCED
             else -> PerformanceTier.ULTRA
         }
-        return PerformanceTier.values()[min(base.ordinal,limit.ordinal)]
+        return PerformanceTier.entries[min(base.ordinal,limit.ordinal)]
     }
-    fun lower(tier:PerformanceTier)=PerformanceTier.values()[(tier.ordinal-1).coerceAtLeast(0)]
-    fun higher(tier:PerformanceTier)=PerformanceTier.values()[(tier.ordinal+1).coerceAtMost(PerformanceTier.ULTRA.ordinal)]
+    fun lower(tier:PerformanceTier)=PerformanceTier.entries[(tier.ordinal-1).coerceAtLeast(0)]
+    fun higher(tier:PerformanceTier)=PerformanceTier.entries[(tier.ordinal+1).coerceAtMost(PerformanceTier.ULTRA.ordinal)]
     fun effectHz(tier:PerformanceTier,displayHz:Float):Float=min(tier.effectsHz.toFloat(),displayHz.takeIf{it.isFinite() && it>=24f} ?: 60f)
     fun lateInterval(gap:Float,expected:Float):Boolean=gap.isFinite() && expected.isFinite() && expected>0f && gap in (expected*1.65f)..250f
 }
@@ -73,9 +73,9 @@ internal class AdaptivePerformance(context:Context){
         val base=PerformancePolicy.initial(totalMiB,cores,lowRam,Build.VERSION.SDK_INT)
         val override=if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV)prefs.getString("performance_override","auto") ?: "auto" else "auto"
         if(override!=previousOverride){previousOverride=override;cadenceCap=PerformanceTier.ULTRA;resetCadence()}
-        val chosen=PerformanceTier.values().firstOrNull{it.name.equals(override,true)} ?: base
+        val chosen=PerformanceTier.entries.firstOrNull{it.name.equals(override,true)} ?: base
         limit=PerformancePolicy.ceiling(chosen,availableMiB,memory.lowMemory || now<trimUntil,saver,thermal)
-        val next=PerformanceTier.values()[min(limit.ordinal,if(override=="auto")cadenceCap.ordinal else PerformanceTier.ULTRA.ordinal)]
+        val next=PerformanceTier.entries[min(limit.ordinal,if(override=="auto")cadenceCap.ordinal else PerformanceTier.ULTRA.ordinal)]
         val changed=next!=tier
         if(changed){tier=next;resetCadence();lastStep=now}
         publish()

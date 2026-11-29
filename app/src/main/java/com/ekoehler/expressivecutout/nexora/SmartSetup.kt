@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.SystemClock
 import com.ekoehler.expressivecutout.core.CutoutMetrics
 import com.ekoehler.expressivecutout.permissions.Permissions
-import com.ekoehler.expressivecutout.service.CutoutAccessibilityService
 import com.ekoehler.expressivecutout.service.CutoutNotificationListenerService
 import kotlin.math.ceil
 
