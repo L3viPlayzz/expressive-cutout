@@ -33,9 +33,12 @@ class ExpressiveCutoutApp : Application() {
         LanguagePreferences(this).applyStored()
         // IStatusBarService is a non-SDK interface, so plain reflection on it is blocked for apps
         // targeting a recent SDK. This lifts the restriction for our process only.
-        HiddenApiBypass.addHiddenApiExemptions("")
-        ShizukuState.start(this)
-        StatusBarIconController.start(this, appScope)
-        PermissionUsageMonitor.start(this, appScope)
+        // Privileged experiments are not initialized in the Play-oriented consumer edition.
+        if (BuildConfig.NEXORA_DEV) {
+            runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
+            ShizukuState.start(this)
+            StatusBarIconController.start(this, appScope)
+            PermissionUsageMonitor.start(this, appScope)
+        }
     }
 }

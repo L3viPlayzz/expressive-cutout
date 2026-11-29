@@ -1,0 +1,15 @@
+# NEXORA release candidate checklist
+
+## Automated gates
+Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB and release lint. Release AAB is not signed with an upload key in CI. Do not upload debug APKs or DEV to production.
+
+## Manual acceptance
+- Pixel with centered camera: expand/collapse, 60/120 Hz, rotation, screen off/on, gestures and pass-through touch, privacy on lock screen.
+- Android 10–12 fallback and Android 13–16+ fixed-host behavior: verify on real devices, including devices with incompatible/no cutout (no overlay is expected).
+- Notification access grant/revoke, app mute, multiple alerts, media controls, calls, timers, Wi-Fi/Bluetooth and every charging tier; test with missing optional permissions.
+- Reduced motion (system animator disabled and app switch), battery use and long-running stability. Benchmark is synthetic, not a hardware FPS certificate.
+- Verify consumer release manifest, dependencies, permissions, 16 KB compatibility if native libraries are packaged, and install a signed test build.
+- Confirm accessibility prominent disclosure and affirmative consent, permission declarations, privacy policy and Data safety responses match actual release.
+- Configure publisher account, Play App Signing and a securely held upload key; sign Consumer AAB. Never commit secrets.
+- For eligible new personal accounts, run required closed test (12 opted-in testers for 14 continuous days) and apply for production access.
+- Preserve GPL notices, license and corresponding source. Store approval is not guaranteed. Do not publish until required checks are complete.

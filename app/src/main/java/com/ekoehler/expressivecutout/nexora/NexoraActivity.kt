@@ -71,9 +71,10 @@ class NexoraActivity : Activity() {
     private fun surface(c:Int,r:Int=22)=GradientDrawable().apply{setColor(c);cornerRadius=dp(r).toFloat()}
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        window.statusBarColor=Color.BLACK;window.navigationBarColor=Color.BLACK;window.decorView.systemUiVisibility=0
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
+        androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=false;isAppearanceLightNavigationBars=false}
         page=savedInstanceState?.getString("page") ?: "home"
-        if(!isDev && page=="lab")page="home"
+        if(!isDev && page in setOf("lab","statusbar"))page="home"
         if(isDev && !prefs.contains("enabled"))prefs.edit().putBoolean("enabled",false).apply()
         calibrating=savedInstanceState?.getBoolean("calibrating") ?: false
         calibrationMode=savedInstanceState?.getInt("calibrationMode",1) ?: 1
@@ -173,13 +174,13 @@ class NexoraActivity : Activity() {
             orientation=LinearLayout.VERTICAL
             setPadding(dp(20),dp(178),dp(20),dp(32))
         }
-        scroll.addView(content);setContentView(scroll)
+        scroll.addView(content);attachPage(scroll)
         NexoraCalibration.mode.value=calibrationMode
         add(label("Size & position",27f,white,true),8)
         add(label("LIVE PREVIEW",12f,violet,true),8)
         add(label("Adjust the actual island above. Changes are saved automatically.",14f,muted),14)
         if(!CutoutAccessibilityService.bound.value){
-            button("Enable accessibility","Required to see the real island preview"){open(Settings.ACTION_ACCESSIBILITY_SETTINGS)}
+            button("Enable accessibility","Required to see the real island preview"){discloseAccess(true)}
         }
         val modes=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
         listOf("Compact","Expanded","Charging").forEachIndexed{i,name->
@@ -208,11 +209,27 @@ class NexoraActivity : Activity() {
         button("Done","Close preview and return to invisible standby when idle"){exitCalibration()}
     }
     private fun go(target:String){sequenceJob?.cancel();stopBenchmark();page=if(target=="lab" && !isDev)"home" else target;drawPage()}
+    private fun attachPage(scroll:ScrollView){
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(scroll){view,insets->
+            val safe=insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left,safe.top,safe.right,safe.bottom)
+            insets
+        }
+        setContentView(scroll)
+        androidx.core.view.ViewCompat.requestApplyInsets(scroll)
+    }
+    private fun discloseAccess(accessibility:Boolean){
+        val message=if(accessibility) "NEXORA uses Android Accessibility to draw the island above other apps and identify the foreground app by its package name, so it can avoid duplicate controls. It does not retrieve screen content or type on your behalf. This can operate while other apps are open. Data is processed on your device." else "NEXORA reads notification titles, message content, app identity and available notification actions to display live activities and its inbox, including when you are using other apps. Notification and media information stays on your device. You can turn access off at any time in Android settings."
+        android.app.AlertDialog.Builder(this).setTitle(if(accessibility)"Accessibility access" else "Notification access").setMessage(message)
+            .setNegativeButton("Not now",null).setPositiveButton("Agree & open settings"){_,_->
+                if(accessibility)Permissions.openAccessibilitySettings(this)else Permissions.openNotificationAccessSettings(this)
+            }.show()
+    }
     private fun pageFrame(title:String,subtitle:String){
         pageEpoch++
         val scroll=ScrollView(this).apply{setBackgroundColor(Color.BLACK);isFillViewport=true;clipToPadding=false}
         content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(24),dp(20),dp(32))}
-        scroll.addView(content);setContentView(scroll)
+        scroll.addView(content);attachPage(scroll)
         if(page!="home"){
             val back=label("‹  NEXORA",15f,blue,true).apply{setPadding(0,dp(8),0,dp(12));isClickable=true;setOnClickListener{go("home")}}
             add(back,6)
@@ -550,9 +567,9 @@ class NexoraActivity : Activity() {
                 grantSummary?.let{add(label(it,14f,muted),12)}
                 }
                 heading("INDIVIDUAL PERMISSIONS")
-                button("Accessibility overlay",if(Permissions.isAccessibilityGranted(this))"Granted"+if(CutoutAccessibilityService.bound.value)" • connected" else " • waiting for service" else "Not granted"){Permissions.openAccessibilitySettings(this)}
-                button("Notification access",if(Permissions.isNotificationAccessGranted(this))"Granted"+if(CutoutNotificationListenerService.bound.value)" • connected" else " • waiting for service" else "Not granted"){Permissions.openNotificationAccessSettings(this)}
-                button("Battery optimization",if(Permissions.isBatteryOptimizationIgnored(this))"Exempt" else "Allow reliable background operation"){Permissions.requestIgnoreBatteryOptimization(this)}
+                button("Accessibility overlay",if(Permissions.isAccessibilityGranted(this))"Granted"+if(CutoutAccessibilityService.bound.value)" • connected" else " • waiting for service" else "Not granted"){discloseAccess(true)}
+                button("Notification access",if(Permissions.isNotificationAccessGranted(this))"Granted"+if(CutoutNotificationListenerService.bound.value)" • connected" else " • waiting for service" else "Not granted"){discloseAccess(false)}
+                button("Battery optimization",if(Permissions.isBatteryOptimizationIgnored(this))"Exempt" else "Optional • review Android battery settings"){if(isDev)Permissions.requestIgnoreBatteryOptimization(this)else open(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)}
                 button("Phone permission",if(Permissions.isPhoneStateGranted(this))"Granted" else "Optional • improve call-end detection"){
                     requestPermissions(arrayOf(android.Manifest.permission.READ_PHONE_STATE),601)
                 }
@@ -603,6 +620,12 @@ class NexoraActivity : Activity() {
                     }
                 }
             }
+            "privacy"->{
+                pageFrame("Privacy policy","NEXORA • On-device processing")
+                add(label("NEXORA uses accessibility for the overlay and foreground app identification, notification access for notifications and media, and optional permissions for connection names and call state. It has no Internet permission and does not send this information to a server. Preferences are stored locally. You can revoke permissions through Android settings or clear app data. DEV-only diagnostics and Shizuku experiments are optional.",14f,muted))
+                button("Full privacy policy","Public source repository"){startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/blob/nexora-momentum/PRIVACY.md")))}
+                button("Back","About NEXORA"){go("about")}
+            }
             "licenses"->{
                 pageFrame("Open-source licenses","Copyright and source code")
                 add(label("NEXORA includes modified code from Expressive Cutout by Evan Koehler and contributors. NEXORA modifications by L3viPlayzz. Distributed under GNU General Public License v3.0, without warranty.",14f,muted))
@@ -615,6 +638,7 @@ class NexoraActivity : Activity() {
                 add(label("Independent Canvas interface, powered by Android media sessions, notification access and accessibility. No network permission.",15f,muted))
                 add(label("NEXORA • Developed by L3viPlayzz",13f,muted))
                 button("Open-source licenses","GPL-3.0 • Copyright, credits and source code"){go("licenses")}
+                button("Privacy policy","How NEXORA handles information on your device"){go("privacy")}
                 button("Reset NEXORA preferences","Restore renderer settings; permissions are not removed"){
                     android.app.AlertDialog.Builder(this).setTitle("Reset NEXORA?").setMessage("This restores the new renderer settings.").setNegativeButton("Cancel",null).setPositiveButton("Reset"){_,_->prefs.edit().clear().putBoolean("enabled",!isDev).apply();go("home")}.show()
                 }

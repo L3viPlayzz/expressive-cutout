@@ -215,7 +215,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var geometry: ValueAnimator? = null
     // px/ms, retained across compatible retargets.
     private var vx=0f;private var vy=0f;private var vw=0f;private var vh=0f
-    private var reducedMotion=prefs.getBoolean("reduce_motion",false)
+    private var reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled()
     private val iconCache=android.util.LruCache<String,android.graphics.drawable.Drawable>(40)
     private fun appIcon(pkg:String):android.graphics.drawable.Drawable? {
         iconCache.get(pkg)?.let{return it}
@@ -233,7 +233,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val refresh = Runnable { render() }
     private val queuedRender=Runnable{render()}
     private fun scheduleRender(){handler.removeCallbacks(queuedRender);handler.post(queuedRender)}
-    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> reducedMotion=prefs.getBoolean("reduce_motion",false);NexoraCalibration.integrationEnabled.value=enabled("enabled");scheduleRender() }
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled();NexoraCalibration.integrationEnabled.value=enabled("enabled");scheduleRender() }
     private val displayManager = service.getSystemService(android.hardware.display.DisplayManager::class.java)
     private var displayListenerRegistered = false
     private var screenReceiverRegistered = false
@@ -616,6 +616,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
 
     private fun render() {
+        reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled()
         handler.removeCallbacks(refresh)
         handler.removeCallbacks(queuedRender)
         displayVisible=displayAwake()

@@ -41,6 +41,16 @@ jobs:
           if-no-files-found: ignore
       - name: Android lint (release gate)
         run: ./gradlew lint${{ matrix.variant }}Debug --no-daemon
+      - name: Assemble Play-oriented Consumer release bundle
+        if: matrix.folder == 'consumer'
+        run: ./gradlew bundleConsumerRelease lintConsumerRelease --no-daemon
+      - name: Upload unsigned Consumer release bundle
+        if: matrix.folder == 'consumer'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-release-unsigned
+          path: app/build/outputs/bundle/consumerRelease/*.aab
+          if-no-files-found: error
       - name: Prepare edition APK
         run: cp app/build/outputs/apk/${{ matrix.folder }}/debug/app-${{ matrix.folder }}-debug.apk ${{ matrix.artifact }}.apk
       - name: Upload edition APK
