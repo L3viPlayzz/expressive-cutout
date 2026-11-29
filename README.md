@@ -2,12 +2,12 @@
 
 **Beyond the Island.**
 
-A native Android live-activity overlay, with a centered camera island, Horizon charging, music, notifications, timers, incoming and active calls, and connection events. Designed for supported centered camera cutouts on Android 10+; availability varies by device, OS and notification provider.
+A native Android live-activity overlay, with a centered camera island, Horizon charging, music, notifications, timers, incoming and active calls, and connection events. Designed for supported centered camera cutouts on Android 10–17; availability varies by device, OS and notification provider.
 
 - Consumer: no root required, manual Android permission setup. No ads or network permission.
 - DEV: separate package with local Motion Lab, benchmarks and explicitly initiated Shizuku experiments.
 - Fixed Host Motion uses stable window geometry on supported Android versions; older devices use the existing fallback.
-- Release candidate targets Android 16 (API 36). See GitHub Actions for builds; release AAB is unsigned until the publisher signs it.
+- Release candidate targets Android 17 (API 37). See GitHub Actions for builds; release AAB is unsigned until the publisher signs it.
 
 ## Privacy and licensing
 [Privacy policy](PRIVACY.md) · [GPL-3.0 license](LICENSE) · [Release checklist](RELEASE_CHECKLIST.md).

@@ -5,7 +5,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Manual acceptance
 - Pixel with centered camera: expand/collapse, 60/120 Hz, rotation, screen off/on, gestures and pass-through touch, privacy on lock screen.
-- Android 10–12 fallback and Android 13–16+ fixed-host behavior: verify on real devices, including devices with incompatible/no cutout (floating fallback unless disabled).
+- Android 10–12 fallback and Android 13–17 fixed-host behavior: verify on real devices, including devices with incompatible/no cutout (floating fallback unless disabled).
 - Notification access grant/revoke, app mute, multiple alerts, media controls, calls, timers, Wi-Fi/Bluetooth and charging wattage availability, disconnect and full battery; test with missing optional permissions.
 - Reduced motion (system animator disabled and app switch), battery use and long-running stability. Benchmark is synthetic, not a hardware FPS certificate.
 - Verify consumer release manifest, dependencies, permissions, 16 KB compatibility if native libraries are packaged, and install a signed test build.
@@ -57,3 +57,9 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Fresh install and upgrade: language picker, system default, all ten offered languages, persisted choice, rotate/back, switch language and retain custom settings. Verify consent translations, text clipping and English fallback. This is partial localization; advanced untranslated strings and DEV diagnostics remain English. Review translations before release.
 - Centered camera and floating fallback, preserve previously set offsets/height/width; only explicit recommended reset replaces geometry. No automatic permission grants.
 - Notification service granted but disconnected: bounded rebind on app resume or manual retry; revoked access stays revoked. Accessibility service recovery remains Android-managed.
+
+## RC13 / RC14 final acceptance
+- RC13 targets API 37 while retaining minSdk 29. Both edition CI jobs passed for commit `5affbcae672a1ab9abdb144ebf4c69cf0858d4db`.
+- On physical Android 10 and 17 devices, validate permissions, overlay lifecycle, background transitions, rotation, lock/unlock, quick reply and media controls. Confirm recovery after memory pressure and thermal throttling.
+- Verify Consumer merged manifest disables backup, test receivers and Shizuku provider; verify DEV retains its distinct package and diagnostics. Do not treat successful CI as device certification.
+- Verify final version metadata and signing before distribution; retain the release candidate label until manual acceptance is complete.
