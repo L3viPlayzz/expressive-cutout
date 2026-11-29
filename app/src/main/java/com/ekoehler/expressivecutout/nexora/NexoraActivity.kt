@@ -354,6 +354,7 @@ class NexoraActivity : ComponentActivity() {
                 pageFrame("Appearance","The original NEXORA silhouette. Pure black, no border.")
                 button("Size & position","Adjust the real overlay with three live preview modes"){calibrating=true;calibrationMode=1;drawCalibration()}
                 heading("PROPORTIONS")
+                toggle("Floating fallback","Use a floating island below the status bar on phones without a compatible centered camera","floating_fallback")
                 button("Recommended • Pixel","Clean centered geometry, full motion and quiet notifications"){
                     android.app.AlertDialog.Builder(this).setTitle("Apply recommended settings?").setMessage("Updates NEXORA appearance, motion, notification and activity preferences. Permissions and app exclusions stay unchanged.").setNegativeButton("Cancel",null).setPositiveButton("Apply"){_,_->
                         prefs.edit().putInt("island_width",100).putInt("island_height_v2",28).putInt("island_x",0).putInt("island_y_v2",0)
@@ -383,6 +384,16 @@ class NexoraActivity : ComponentActivity() {
                 if(!isDev){go("home");return}
                 pageFrame("Motion Lab","DEV ONLY • Local previews, no real calls or connection changes.")
                 add(label("Use only one NEXORA overlay at a time. Disable the consumer accessibility service while testing this edition.",13f,muted),14)
+                heading("ADAPTIVE PERFORMANCE")
+                val profileModes=arrayOf("auto","lite","balanced","ultra")
+                val profileNames=arrayOf("Automatic","Lite","Balanced","Ultra")
+                val profileIndex=profileModes.indexOf(prefs.getString("performance_override","auto")).coerceAtLeast(0)
+                button("Performance profile",profileNames[profileIndex]){
+                    android.app.AlertDialog.Builder(this).setTitle("Performance profile").setSingleChoiceItems(profileNames,profileIndex){dialog,index->prefs.edit().putString("performance_override",profileModes[index]).apply();dialog.dismiss();drawPage()}.setNegativeButton("Cancel",null).show()
+                }
+                add(label(AdaptivePerformanceStatus.report,13f,muted),8)
+                button("Refresh performance report","Local hardware and runtime profile snapshot"){drawPage()}
+                button("Copy performance report","No message contents or device identifiers"){val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXORA performance",AdaptivePerformanceStatus.report))}
                 heading("NEXORA BENCHMARK")
                 if(NexoraBenchmark.running){
                     add(label("Benchmark running • keep this screen open. No real notifications or connections are changed.",14f,muted))

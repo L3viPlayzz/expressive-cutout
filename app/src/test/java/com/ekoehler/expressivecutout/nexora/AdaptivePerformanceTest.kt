@@ -1,0 +1,30 @@
+package com.ekoehler.expressivecutout.nexora
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class AdaptivePerformanceTest{
+    @Test fun baselineFitsOldAndNewDevices(){
+        assertEquals(PerformanceTier.LITE,PerformancePolicy.initial(2048,4,true,29))
+        assertEquals(PerformanceTier.BALANCED,PerformancePolicy.initial(6144,8,false,34))
+        assertEquals(PerformanceTier.ULTRA,PerformancePolicy.initial(11264,8,false,36))
+        assertEquals(PerformanceTier.BALANCED,PerformancePolicy.initial(0,0,false,29))
+    }
+    @Test fun pressureCapsAndScreenRate(){
+        assertEquals(PerformanceTier.LITE,PerformancePolicy.ceiling(PerformanceTier.ULTRA,120,false,false,0))
+        assertEquals(PerformanceTier.LITE,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,false,3))
+        assertEquals(PerformanceTier.BALANCED,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,true,0))
+        assertEquals(PerformanceTier.ULTRA,PerformancePolicy.ceiling(PerformanceTier.ULTRA,4000,false,false,0))
+        assertEquals(30f,PerformancePolicy.effectHz(PerformanceTier.LITE,120f),0f)
+        assertEquals(60f,PerformancePolicy.effectHz(PerformanceTier.ULTRA,60f),0f)
+        assertEquals(144f,PerformancePolicy.effectHz(PerformanceTier.ULTRA,144f),0f)
+        assertEquals(PerformanceTier.LITE,PerformancePolicy.lower(PerformanceTier.LITE))
+    }
+    @Test fun safePlacement(){
+        assertTrue(PlacementPolicy.cameraFits(540f,35f,45f,45f,1080f,3f))
+        assertFalse(PlacementPolicy.cameraFits(70f,35f,45f,45f,1080f,3f))
+        assertFalse(PlacementPolicy.cameraFits(540f,35f,400f,45f,1080f,3f))
+        assertEquals(84,PlacementPolicy.floatingTop(72,40,12))
+        assertEquals(112,PlacementPolicy.floatingTop(72,100,12))
+    }
+}

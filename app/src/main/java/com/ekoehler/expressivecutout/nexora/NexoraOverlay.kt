@@ -36,6 +36,23 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val handler = Handler(Looper.getMainLooper())
     private val prefs = service.getSharedPreferences("nexora", Context.MODE_PRIVATE)
     private val density = service.resources.displayMetrics.density
+    private val performance=AdaptivePerformance(service)
+    private var floatingPlacement=false
+    private fun displayHz()=displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+    private fun syncPerformance(force:Boolean=false){
+        if(performance.refresh(displayHz(),force))applyPerformance()
+    }
+    private fun applyPerformance(){iconCache.resize(performance.tier.icons);accentCache.resize(performance.tier.colors)}
+    fun trimPerformance(){performance.onTrim();applyPerformance();iconCache.trimToSize(6);accentCache.trimToSize(12)}
+    private fun compatibleCutout(screen:Int):RectF?=CutoutMetrics.displayCutoutBoundsPx(service)?.takeIf{PlacementPolicy.cameraFits(it.centerX(),it.centerY(),it.width(),it.height(),screen.toFloat(),density)}
+    private fun floatingTop():Int {
+        val status=if(Build.VERSION.SDK_INT>=30)wm.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top else {
+            val id=service.resources.getIdentifier("status_bar_height","dimen","android")
+            if(id>0)service.resources.getDimensionPixelSize(id) else dp(28f).toInt()
+        }
+        val bottom=CutoutMetrics.displayCutoutBoundsPx(service)?.bottom?.let{ceil(it).toInt()} ?: 0
+        return PlacementPolicy.floatingTop(status,bottom,dp(6f).roundToInt())
+    }
     private fun dp(x: Float) = x * density
     private var panel: IslandView? = null
     private var params: WindowManager.LayoutParams? = null
@@ -101,15 +118,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
         // Never creates a screen-wide overlay or draws on AOD.
         if(panel!=null || !displayVisible || !notchAllowed()){removeNotch();return}
         if(eligibleInbox().isEmpty()){removeNotch();return}
-        val bounds=CutoutMetrics.displayCutoutBoundsPx(service) ?: run{removeNotch();return}
-        if(bounds.centerY()>dp(64f)){removeNotch();return}
         val screen=if(Build.VERSION.SDK_INT>=30)wm.currentWindowMetrics.bounds.width() else service.resources.displayMetrics.widthPixels
-        if(bounds.centerX()<screen*.25f || bounds.centerX()>screen*.75f){removeNotch();return}
+        val bounds=compatibleCutout(screen)
+        if(bounds==null && !enabled("floating_fallback")){removeNotch();return}
         val pad=dp(13f)
-        val width=max(dp(40f),bounds.width()+2*pad).roundToInt()
-        val height=max(dp(22f),bounds.height()+2*pad).roundToInt()
-        val x=(bounds.centerX()-width/2f).roundToInt().coerceAtLeast(0)
-        val y=(bounds.centerY()-height/2f).roundToInt().coerceAtLeast(0)
+        val width=max(dp(40f),(bounds?.width() ?: dp(14f))+2*pad).roundToInt().coerceAtMost(screen.coerceAtLeast(1))
+        val height=if(bounds!=null)max(dp(22f),bounds.height()+dp(12f)).roundToInt() else dp(24f).roundToInt()
+        val x=((bounds?.centerX() ?: screen/2f)-width/2f).roundToInt().coerceIn(0,(screen-width).coerceAtLeast(0))
+        val y=if(bounds!=null)(bounds.centerY()-height/2f).roundToInt().coerceAtLeast(0) else floatingTop()
         val area=Rect(x,y,x+width,y+height)
         if(notchTarget!=null && notchBounds==area)return
         removeNotch()
@@ -218,8 +234,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     // px/ms, retained across compatible retargets.
     private var vx=0f;private var vy=0f;private var vw=0f;private var vh=0f
     private var reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled()
-    private val iconCache=android.util.LruCache<String,android.graphics.drawable.Drawable>(40)
-    private val accentCache=android.util.LruCache<String,Int>(64)
+    private val iconCache=android.util.LruCache<String,android.graphics.drawable.Drawable>(performance.tier.icons)
+    private val accentCache=android.util.LruCache<String,Int>(performance.tier.colors)
     private fun appAccent(pkg:String?):Int {
         if(pkg==null)return VIOLET
         accentCache.get(pkg)?.let{return it}
@@ -247,7 +263,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val refresh = Runnable { render() }
     private val queuedRender=Runnable{render()}
     private fun scheduleRender(){handler.removeCallbacks(queuedRender);handler.post(queuedRender)}
-    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled();NexoraCalibration.integrationEnabled.value=enabled("enabled");scheduleRender() }
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key=="performance_override")syncPerformance(true);reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled();NexoraCalibration.integrationEnabled.value=enabled("enabled");scheduleRender() }
     private val displayManager = service.getSystemService(android.hardware.display.DisplayManager::class.java)
     private var displayListenerRegistered = false
     private var screenReceiverRegistered = false
@@ -310,6 +326,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
 
     fun start() {
+        syncPerformance(true)
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         NexoraCalibration.integrationEnabled.value=enabled("enabled")
         hadLockedScreen=keyguard.isDeviceLocked
@@ -640,6 +657,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if ((!enabled("enabled") && NexoraCalibration.mode.value == 0) || !displayVisible || service.resources.configuration.orientation != android.content.res.Configuration.ORIENTATION_PORTRAIT) {
             inboxOpen=false;cancelNotchGesture();removeNotch();flash = null; pending.clear();  expanded = false; browsing = false; autoCollapseAt=0L; autoFocus=null; remove(); return
         }
+        syncPerformance()
         val all = cards()
         if(!expanded || all.none{it.kind=="energy"}){chargeJob?.cancel();chargeJob=null;measuredWatts=null}
         if (all.isEmpty()) { selection=0; selectedId=null; autoFocus=null; browsing=false; expanded=false; current=null; hide();syncNotch();return }
@@ -673,13 +691,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
         selectedId=next.identity()
         val screenWidth = if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.bounds.width()
             else service.resources.displayMetrics.widthPixels
-        val cutout = CutoutMetrics.displayCutoutBoundsPx(service)?.takeIf {
-            it.centerY() < dp(64f) && it.centerX() >= screenWidth/4f && it.centerX() <= screenWidth*3/4f
-        }
-        // Unsupported camera geometry must not produce an arbitrary pill over an app.
-        if(cutout==null){removeNotch();remove();return}
+        val cutout = compatibleCutout(screenWidth)
+        if(cutout==null && !enabled("floating_fallback")){removeNotch();remove();return}
+        val floating=cutout==null
+        if(floating!=floatingPlacement){remove();floatingPlacement=floating}
         val v = panel ?: IslandView().also { panel = it }
-        val cameraX = cutout.centerX().roundToInt()
+        val cameraX = cutout?.centerX()?.roundToInt() ?: screenWidth/2
         val preview = NexoraCalibration.mode.value.takeUnless { keyguard.isKeyguardLocked || ringing() } ?: 0
         val isExpanded = if (preview != 0) preview == 2 else expanded && !(next.kind=="lock" && keyguard.isKeyguardLocked)
         if(preview!=0 || keyguard.isKeyguardLocked)CutoutWidthBus.update(null,false,false)
@@ -687,16 +704,16 @@ class NexoraOverlay(private val service: AccessibilityService) {
         else if(params==null || panel?.open==false && geometry?.isRunning!=true)CutoutWidthBus.update(CutoutKind.NORMAL,false,false)
         val scale = prefs.getInt("island_width",100).coerceIn(85,120)/100f
         val requestedHeight = prefs.getInt("island_height_v2",28).coerceIn(20,44)
-        val cameraRadius = max(dp(6f), cutout.width() / 2f + dp(1.5f))
-        physicalY = cutout.centerY()
-        val cameraHalfHeight = cutout.height()/2f + dp(1.5f)
+        val cameraRadius = if(cutout!=null)max(dp(6f), cutout.width() / 2f + dp(1.5f)) else 0f
+        val cameraHalfHeight = if(cutout!=null)cutout.height()/2f + dp(1.5f) else 0f
         val topHeight = NexoraPolicy.safeHeight(dp(requestedHeight.toFloat()).roundToInt(),ceil(cameraHalfHeight*2).toInt())
+        physicalY = cutout?.centerY() ?: (floatingTop()+topHeight/2f)
         val minY=ceil(physicalY+cameraHalfHeight-topHeight).toInt().coerceAtLeast(0)
         val maxY=floor(physicalY-cameraHalfHeight).toInt().coerceAtLeast(minY)
         // Center the thin capsule on the camera, instead of filling the whole status bar.
-        anchorY=(physicalY-topHeight/2f+dp(prefs.getInt("island_y_v2",0).coerceIn(-10,10).toFloat())).roundToInt().coerceIn(minY,maxY)
+        anchorY=if(floating)floatingTop() else (physicalY-topHeight/2f+dp(prefs.getInt("island_y_v2",0).coerceIn(-10,10).toFloat())).roundToInt().coerceIn(minY,maxY)
         val hasIndicator=eligibleInbox().isNotEmpty() && !keyguard.isKeyguardLocked && !ringing()
-        val compactBase=if(next.kind=="message")max(44f,cutout.width()/density+27f) else if(next.kind=="music")136f else if(next.kind=="energy")152f else if(next.kind=="lock" || next.kind=="unlock")144f else 176f
+        val compactBase=if(next.kind=="message")max(44f,(cutout?.width() ?: dp(14f))/density+27f) else if(next.kind=="music")136f else if(next.kind=="energy")152f else if(next.kind=="lock" || next.kind=="unlock")144f else 176f
         val compactWidth=min(screenWidth-dp(12f).toInt(),dp(compactBase*scale+(if(hasIndicator && next.kind!="message")12f else 0f)).toInt())
         val width=if(isExpanded)min(screenWidth-dp(12f).toInt(),dp(324f*scale).toInt())else compactWidth
         val height = topHeight + if (isExpanded) dp(NexoraPolicy.expandedBodyDp(next.kind).toFloat()).toInt() else 0
@@ -705,6 +722,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         anchorX = cameraX + dp(prefs.getInt("island_x",0).coerceIn(-24,24).toFloat()).coerceIn(-maxOffset,maxOffset).toInt()
         screenWidthPx = screenWidth
         val x = (anchorX - width / 2).coerceIn(0, (screenWidth-width).coerceAtLeast(0))
+        v.floating=floating
         v.cameraRadius = cameraRadius
         v.cameraHalfHeight=cameraHalfHeight
         v.topHeight = topHeight.toFloat()
@@ -786,6 +804,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if (screenReceiverRegistered) runCatching { service.unregisterReceiver(screenReceiver) }
         screenReceiverRegistered = false
         scope.cancel()
+        performance.resetCadence();AdaptivePerformanceStatus.clear();iconCache.evictAll();accentCache.evictAll()
         cancelNotchGesture();removeNotch();remove()
     }
     private fun swipe(delta: Int,fromNotch:Boolean=false) {
@@ -964,6 +983,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         var drawX=0f; var drawY=0f
         var card = Card("system", "")
         var hasIndicator=false
+        var floating=false
         var count = 1; var index = 0; var open = false; var preview = false
         init { isClickable = true; contentDescription = "NEXORA live activity" }
         fun cancelInput(){touchActive=false;notchRoute=false;cancelNotchGesture();inboxDrag=false;inboxDownKey=null;inboxVelocity?.recycle();inboxVelocity=null;inboxScroller.forceFinished(true)}
@@ -1037,7 +1057,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             // A single album cover travels between compact and expanded geometry.
             // Its corners and size morph together, rather than fading between duplicate images.
             val t=NexoraPolicy.smoothstep(expansion)
-            val mix=if(reducedMotion)1f else NexoraPolicy.phase((SystemClock.uptimeMillis()-albumChangedAt)/1000f,0f,.35f)
+            val mix=if(reducedMotion || performance.tier==PerformanceTier.LITE)1f else NexoraPolicy.phase((SystemClock.uptimeMillis()-albumChangedAt)/1000f,0f,.35f)
             if(t>0f){
                 musicMatrix.setScale(w,h)
                 if(mix<1f)previousAtmosphere?.let{color(Color.WHITE,(255*t).toInt());it.setLocalMatrix(musicMatrix);paint.shader=it;canvas.drawRect(0f,0f,w,h,paint)}
@@ -1069,7 +1089,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         val envelope=if(playing) .60f+.25f*sin(age*5.2f+i*1.1f)+.12f*sin(age*8.1f-i*.73f) else .22f
                         val bar=NexoraPolicy.glyphSize(dp(waveHeights[i]*envelope),dp(24f),2f*min(cameraY,topHeight-cameraY)-dp(4f))
                         val bx=start+i*dp(5f)
-                        gradient(bx,cameraY-bar/2,dp(3f),bar)
+                        if(performance.tier==PerformanceTier.LITE)color(albumTint) else gradient(bx,cameraY-bar/2,dp(3f),bar)
                         canvas.drawRoundRect(bx,cameraY-bar/2,bx+dp(3f),cameraY+bar/2,dp(1.5f),dp(1.5f),paint)
                     }
                 }
@@ -1093,7 +1113,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val progress=if(preview || card.demoId!=null) .60f else NowPlayingBus.state.value?.progress?.fractionAt(SystemClock.elapsedRealtime())
             if(progress!=null && progress>0f) {
                 val end=margin+(w-2*margin)*progress.coerceIn(0f,1f)
-                color(albumTint,45);canvas.drawRoundRect(margin,barY-dp(2f),end,barY+dp(6f),dp(4f),dp(4f),paint)
+                if(performance.tier!=PerformanceTier.LITE){color(albumTint,45);canvas.drawRoundRect(margin,barY-dp(2f),end,barY+dp(6f),dp(4f),dp(4f),paint)}
                 color(Color.WHITE);musicMatrix.setScale((w-2*margin).coerceAtLeast(1f),1f);musicMatrix.postTranslate(margin,barY);musicRail.setLocalMatrix(musicMatrix);paint.shader=musicRail
                 canvas.drawRoundRect(margin,barY,end,barY+dp(4f),dp(2f),dp(2f),paint);paint.shader=null
                 color(blend(albumTint,Color.WHITE,.72f));canvas.drawCircle(end,barY+dp(2f),dp(3f),paint)
@@ -1228,7 +1248,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 val f=NexoraPolicy.phase(age,.34f,.61f)
                 val fade=(1f-NexoraPolicy.phase(age,.63f,1.12f))*NexoraPolicy.phase(e,.55f,.9f)
                 currentPath.reset();currentPath.moveTo(gx+dp(34f),gy-dp(45f));currentPath.lineTo(gx+dp(23f),gy-dp(31f));currentPath.lineTo(gx+dp(29f),gy-dp(27f));currentPath.lineTo(gx+dp(10f),gy-dp(14f));currentPath.lineTo(gx+dp(16f),gy-dp(10f));currentPath.lineTo(gx,gy)
-                color(GREEN,(100*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.strokeWidth=dp(5f);trace(canvas,currentPath,f)
+                if(performance.tier!=PerformanceTier.LITE){color(GREEN,(100*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND;paint.strokeWidth=dp(5f);trace(canvas,currentPath,f)}
                 color(blend(GREEN,Color.WHITE,.6f),(255*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=dp(1.7f);trace(canvas,currentPath,f);paint.style=Paint.Style.FILL
             }
             val labelFade=(1f-NexoraPolicy.phase(e,.08f,.48f))*visibility
@@ -1447,9 +1467,19 @@ class NexoraOverlay(private val service: AccessibilityService) {
             fusionMatrix.setScale(radius,radius);fusionMatrix.postTranslate(dp(31f),topHeight+dp(27f))
             fusionShader.setLocalMatrix(fusionMatrix);color(Color.WHITE,(255*e*f).toInt());paint.shader=fusionShader;canvas.drawRect(0f,0f,w,h,paint);paint.shader=null
         }
+        private fun requestEffectFrame(){
+            if(!displayVisible || !isAttachedToWindow)return
+            val hz=PerformancePolicy.effectHz(performance.tier,displayHz())
+            val interval=1000f/hz
+            if(geometry?.isRunning==true){performance.resetCadence();return}
+            performance.requested(SystemClock.uptimeMillis(),interval)
+            if(hz>=displayHz()-.5f)postInvalidateOnAnimation() else postInvalidateDelayed(interval.toLong().coerceAtLeast(1L))
+        }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if(!displayVisible || !isAttachedToWindow)return
+            syncPerformance()
+            if(geometry?.isRunning==true)performance.resetCadence() else if(performance.frame(SystemClock.uptimeMillis()))applyPerformance()
             if(BuildConfig.NEXORA_DEV && NexoraDiagnostics.enabled)NexoraDiagnostics.frame(System.nanoTime(),display?.refreshRate ?: 60f)
             val age = (SystemClock.uptimeMillis() - began) / 1000f
             val w = visualWidth; val h = visualHeight
@@ -1469,13 +1499,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
             silhouette.reset(); silhouette.addRoundRect(rect,radius,radius,Path.Direction.CW)
             canvas.clipPath(silhouette)
             // Reserve the physical camera area even while an icon travels between sizes.
-            cameraMask.reset();cameraMask.addOval(cameraX-cameraRadius,cameraY-cameraHalfHeight,cameraX+cameraRadius,cameraY+cameraHalfHeight,Path.Direction.CW)
-            canvas.clipOutPath(cameraMask)
+            if(!floating){cameraMask.reset();cameraMask.addOval(cameraX-cameraRadius,cameraY-cameraHalfHeight,cameraX+cameraRadius,cameraY+cameraHalfHeight,Path.Direction.CW);canvas.clipOutPath(cameraMask)}
             expandedTint(canvas,w,h,expansion,age)
             if(hasIndicator && expansion<.7f && w-cameraX-cameraRadius>dp(9f)){
                 val dx=w-dp(6f);if(dx-cameraX>cameraRadius+dp(3f)){color(INDICATOR,(255*(1f-NexoraPolicy.phase(expansion,.1f,.7f))).toInt());canvas.drawCircle(dx,cameraY,dp(2.5f),paint)}
             }
-            val reveal=if(reducedMotion)1f else NexoraPolicy.phase(age,0f,.16f)
+            val reveal=if(reducedMotion || performance.tier==PerformanceTier.LITE)1f else NexoraPolicy.phase(age,0f,.16f)
             if(reveal<.999f)canvas.saveLayerAlpha(0f,0f,w,h,((1f-(1f-reveal)*(1f-reveal))*255).toInt()) else canvas.save()
             try {
             // Reference has a pure black silhouette without a visible outline.
@@ -1484,15 +1513,15 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 drawInbox(canvas,w,h,((h-topHeight)/dp(224f)).coerceIn(0f,1f));if(!reducedMotion && age<.14f)postInvalidateOnAnimation();return}
             if(card.kind=="music") {
                 if(w>dp(105f)) musicLayout(canvas,w,h,expansion,age)
-                if(!reducedMotion && (age<1.3f || preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true))postInvalidateOnAnimation()
+                if(!reducedMotion && (age<1.3f || preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true))requestEffectFrame()
                 return
             }
             if(card.kind=="energy" || card.kind=="unlock" || card.kind=="lock") {
                 signatureLayout(canvas,w,h,expansion,age)
-                if(age<2.35f && !reducedMotion)postInvalidateOnAnimation()
+                if(age<2.35f && !reducedMotion)requestEffectFrame()
                 return
             }
-            if (w < dp(82f)) { if(age<1.3f && !reducedMotion) postInvalidateOnAnimation(); return }
+            if (w < dp(82f)) { if(age<1.3f && !reducedMotion) requestEffectFrame(); return }
             val contentAlpha = ((w-dp(82f))/dp(38f)).coerceIn(0f,1f)
             if (contentAlpha < .999f) canvas.saveLayerAlpha(0f,0f,w,h,(contentAlpha*255).toInt()) else canvas.save()
             val left = dp(14f)
@@ -1607,7 +1636,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 canvas.restore()
             }
             canvas.restore()
-            if((age<1.95f || (card.kind=="call" && ringing())) && !reducedMotion) postInvalidateOnAnimation()
+            if((age<1.95f || (card.kind=="call" && ringing())) && !reducedMotion) requestEffectFrame()
             } finally { canvas.restore() }
             } finally { canvas.restore() }
         }
@@ -1621,7 +1650,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 val pad=dp(6f)
                 touchActive=false
                 notchRoute=notchAllowed() && geometry?.isRunning!=true && localY in 0f..topHeight &&
-                    abs(localX-cameraX)<=cameraRadius+pad
+                    abs(localX-cameraX)<=cameraRadius+pad+(if(floating)dp(5f)else 0f) && (!floating || eligibleInbox().isNotEmpty())
             }
             if(notchRoute){
                 if(geometry?.isRunning==true){cancelNotchGesture();notchRoute=false;return true}

@@ -63,6 +63,11 @@ class CutoutAccessibilityService : AccessibilityService() {
         overlay?.onOrientationChanged(newConfig.orientation)
     }
 
+    override fun onTrimMemory(level:Int){
+        super.onTrimMemory(level)
+        if(level>=android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && level!=android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)overlay?.trimPerformance()
+    }
+
     /** Required by the framework. The island has no interruptible work of its own. */
     override fun onInterrupt() = Unit
 

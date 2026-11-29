@@ -5,7 +5,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Manual acceptance
 - Pixel with centered camera: expand/collapse, 60/120 Hz, rotation, screen off/on, gestures and pass-through touch, privacy on lock screen.
-- Android 10–12 fallback and Android 13–16+ fixed-host behavior: verify on real devices, including devices with incompatible/no cutout (no overlay is expected).
+- Android 10–12 fallback and Android 13–16+ fixed-host behavior: verify on real devices, including devices with incompatible/no cutout (floating fallback unless disabled).
 - Notification access grant/revoke, app mute, multiple alerts, media controls, calls, timers, Wi-Fi/Bluetooth and charging wattage availability, disconnect and full battery; test with missing optional permissions.
 - Reduced motion (system animator disabled and app switch), battery use and long-running stability. Benchmark is synthetic, not a hardware FPS certificate.
 - Verify consumer release manifest, dependencies, permissions, 16 KB compatibility if native libraries are packaged, and install a signed test build.
@@ -19,3 +19,9 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Pixel call profile and manual System/NEXORA overrides; incoming call priority.
 - Charging trace and bounded live sampling; album morph and progress controls.
 - Confirm consumer merged manifest and remaining shared dependencies; complete wider runtime regression and device matrix in RC7.
+
+## RC7 adaptive performance acceptance
+- Android 10/11 low-RAM physical device including J5 custom ROM; floating fallback, disable switch, notification touch, screen-off, portrait rotation and status-bar clearance.
+- Centered camera on Pixel: preserve fixed-host motion; check Lite/Balanced/Ultra through DEV override; power saver and thermal/memory caps; no idle polling.
+- Off-center/wide cutouts use safe floating placement. Verify status bar and small displays manually. No claim of support for every custom ROM.
+- Compare actual draw cadence and memory under controlled workloads; target effect Hz is not GPU FPS.
