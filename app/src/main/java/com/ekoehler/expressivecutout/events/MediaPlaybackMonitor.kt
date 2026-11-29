@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Watches the device's active media sessions and drives the music tile. It keeps [NowPlayingBus]
@@ -62,11 +63,14 @@ class MediaPlaybackMonitor(private val context: Context) {
     private var artOwner:MediaController?=null
     private var artTitle:String?=null
     private var artArtist:String?=null
+    private var artMediaId:String?=null
     private var artDirty=true
     private var trackCache:ImageBitmap?=null
     private var backgroundCache:ImageBitmap?=null
     private var transportCache:MediaTransport?=null
-    private fun clearArtwork(){artOwner=null;artTitle=null;artArtist=null;artDirty=true;trackCache=null;backgroundCache=null;transportCache=null}
+    private var artworkJob:Job?=null
+    private var artRevision=0L
+    private fun clearArtwork(){artRevision++;artworkJob?.cancel();artworkJob=null;artOwner=null;artTitle=null;artArtist=null;artMediaId=null;artDirty=true;trackCache=null;backgroundCache=null;transportCache=null}
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -213,11 +217,22 @@ class MediaPlaybackMonitor(private val context: Context) {
         var title = rawTitle
         var artist = rawArtist
 
-        if(primary!=artOwner || title!=artTitle || artist!=artArtist || artDirty){
-            if(primary!=artOwner || transportCache==null)transportCache=ControllerTransport(primary)
-            artOwner=primary;artTitle=title;artArtist=artist;artDirty=false
-            trackCache=runCatching{metadata?.trackArt()}.getOrNull()
-            backgroundCache=runCatching{metadata?.albumBackgroundArt()}.getOrNull() ?: trackCache
+        val mediaId=metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        if(primary!=artOwner || title!=artTitle || artist!=artArtist || mediaId!=artMediaId || artDirty){
+            val changedPlayer=primary!=artOwner
+            if(changedPlayer || transportCache==null)transportCache=ControllerTransport(primary)
+            if(changedPlayer){trackCache=null;backgroundCache=null}
+            artOwner=primary;artTitle=title;artArtist=artist;artMediaId=mediaId;artDirty=false
+            val revision=++artRevision
+            artworkJob?.cancel()
+            artworkJob=scope.launch{
+                val art=withContext(Dispatchers.IO){
+                    val track=runCatching{metadata?.trackArt()}.getOrNull()
+                    val background=runCatching{metadata?.albumBackgroundArt()}.getOrNull() ?: track
+                    track to background
+                }
+                if(revision==artRevision && artOwner==primary && registered){trackCache=art.first;backgroundCache=art.second;sync()}
+            }
         }
         val trackArt=trackCache
         val albumBackgroundArt=backgroundCache
@@ -232,6 +247,9 @@ class MediaPlaybackMonitor(private val context: Context) {
                 isPlaying = playing,
                 transport = transportCache ?: ControllerTransport(primary),
                 progress = primary.progress(metadata, playing),
+                seekSupported=primary.playbackState?.actions?.let{it and PlaybackState.ACTION_SEEK_TO != 0L}==true,
+                sessionIntent=runCatching{primary.sessionActivity}.getOrNull(),
+                mediaId=mediaId,
             ),
         )
 
@@ -322,13 +340,24 @@ class MediaPlaybackMonitor(private val context: Context) {
         override fun previous() {
             runCatching { controller.transportControls.skipToPrevious() }
         }
+        override fun seekTo(positionMs:Long):Boolean=runCatching{
+            val state=controller.playbackState ?: return@runCatching false
+            if(state.actions and PlaybackState.ACTION_SEEK_TO==0L)return@runCatching false
+            val duration=controller.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf{it>0L} ?: return@runCatching false
+            controller.transportControls.seekTo(positionMs.coerceIn(0L,duration));true
+        }.getOrDefault(false)
 
         override fun playPause() {
             runCatching {
-                if (controller.playbackState?.state == PlaybackState.STATE_PLAYING) {
-                    controller.transportControls.pause()
-                } else {
-                    controller.transportControls.play()
+                val state=controller.playbackState
+                val playing=state?.state==PlaybackState.STATE_PLAYING
+                val action=if(playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+                if(state==null || state.actions and action != 0L || state.actions and PlaybackState.ACTION_PLAY_PAUSE==0L){
+                    if(playing)controller.transportControls.pause() else controller.transportControls.play()
+                }else{
+                    val code=android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,code))
+                    controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,code))
                 }
             }
         }

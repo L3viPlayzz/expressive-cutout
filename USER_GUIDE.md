@@ -23,3 +23,6 @@ See [privacy policy](PRIVACY.md), [license](LICENSE) and [release checklist](REL
 
 ## Adaptive performance
 NEXORA chooses Lite, Balanced or Ultra using RAM, CPU core count, Android version and runtime memory, power and thermal conditions. SoC information is available in DEV when Android exposes it; model names are not benchmark scores. Decorative animation cadence is adjusted to the profile and display, while geometry motion stays vsync-driven. No continuous monitoring while idle. DEV can override the starting profile; thermal and memory safety caps still apply. The report shows a target effect cadence, not measured display FPS.
+
+## Music controls
+In the expanded music card, tap or drag the progress rail to choose a position. NEXORA sends the seek request only when you lift your finger, and only if the active media session publishes seek support and a known duration. The displayed preview is temporary until the player reports its position. Live streams and unsupported players remain read-only. Previous, play/pause and next are separate touch targets. The DEV music demo allows local seeking without changing any actual media session.

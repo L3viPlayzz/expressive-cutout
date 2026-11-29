@@ -443,7 +443,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Silent mode","Bell to muted bell • local sample"){requestIsland("demo_silent")}
                 button("Charging • 16.4 W","Lightning Strike • simulated battery power"){requestIsland("demo_charge")}
                 button("Charging • 23.1 W","Lightning Strike • simulated battery power"){requestIsland("demo_fast")}
-                button("Music • AMOLED Fusion","Simulated music player"){requestIsland("demo_music")}
+                button("Music • AMOLED Fusion","Simulated music player • try the seek rail"){requestIsland("demo_music")}
                 button("Charging • 45.0 W","Lightning Strike • simulated battery power"){requestIsland("demo_super")}
                 button("Charging • 5.2 W","Lightning Strike • simulated battery power"){requestIsland("demo_slow")}
                 button("Wi-Fi connection","Sample network: NEXORA Lab"){requestIsland("demo_wifi")}

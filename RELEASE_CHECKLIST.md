@@ -40,3 +40,9 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Home header, edition identity, pause/focus status, touch feedback, small displays and font scaling.
 - Keep the overlay renderer, profile policy, services and edition permissions unchanged from RC8.
 - Continue planned music, communication, setup/localization and performance validation in RC10–RC13 before final release decision.
+
+## RC10 music acceptance
+- Spotify, local media player and YouTube Music: tap/drag seek on supported tracks; confirm actual player position, pause/resume, previous/next and correct session opening.
+- Unsupported seek/live stream, no duration, zero/finished track, player switch, cancellation, multi-touch and screen-off mid-drag. No seek after card/track changes.
+- Rapid artwork updates and media-session disconnect during asynchronous decode. Check low-RAM Android 10; Lite has no album crossfade.
+- DEV simulated seek must never issue a real media command. Check fixed-host motion and notification dot unchanged.

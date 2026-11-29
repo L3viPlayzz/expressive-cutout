@@ -409,7 +409,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     if(flash?.eventType==type){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;scheduleRender()}
                 }
                 is CutoutSignal.Music -> {
-                    mediaIntent = signal.contentIntent
+                    if(NowPlayingBus.state.value?.packageName!=signal.packageName)return@collect
+                    mediaIntent = NowPlayingBus.state.value?.sessionIntent ?: signal.contentIntent
                     if(!focused() && prefs.getBoolean("music",true) && signal.packageName !in mutedApps && !keyguard.isKeyguardLocked && !hidePlayer(signal.packageName) && current?.kind!="music") openLive("music")
                     else render()
                 }
@@ -452,7 +453,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val previous=foregroundPackage;foregroundPackage=pkg
             if(inboxOpen && previous!=null && pkg!=null && previous!=pkg && pkg!=service.packageName){closeInbox()}else scheduleRender()
         } }
-        scope.launch { NowPlayingBus.state.collect { if(it==null)mediaIntent=null;scheduleRender() } }
+        scope.launch { NowPlayingBus.state.collect { mediaIntent=it?.sessionIntent;scheduleRender() } }
         scope.launch { MediaArtBus.state.collect { if(current?.kind=="music")scheduleRender() } }
         scope.launch { CutoutNotificationListenerService.bound.collect { connected ->
             if(!connected){
@@ -578,7 +579,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         if(!focused() && enabled("charge_live",false) && enabled("events") && enabled("event_energy") && plugged && batteryLevel>=0 && flash?.kind!="energy") result.add(chargingCard(Card("energy","Charging","$batteryLevel%",GREEN,progress=batteryLevel/100f,eventType="CHARGING_STARTED",badge="$batteryLevel%")))
         if (!focused() && prefs.getBoolean("music", true)) NowPlayingBus.state.value?.takeIf { it.packageName !in mutedApps && !hidePlayer(it.packageName) && (it.isPlaying || (expanded && current?.kind == "music")) }?.let {
-            result.add(Card("music", it.title ?: "Now playing", it.artist.orEmpty(), VIOLET, mediaIntent))
+            result.add(Card("music", it.title ?: "Now playing", it.artist.orEmpty(), VIOLET, it.sessionIntent,packageName=it.packageName))
         }
         OnCallBus.state.value?.takeIf{!it.ongoing || (!hideCall(it.packageName) && !systemCallOnly(it.packageName))}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, callIntent)) }
         if(!focused() && enabled("timers"))RunningTimerBus.state.value?.let { result.add(Card("timer", it.label ?: "Timer", "", BLUE, timerIntent)) }
@@ -718,7 +719,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(lockIndex>=0){selection=lockIndex;if(all[lockIndex].kind=="lock")expanded=false}
         }
         val next = all[selection]
-        val changed = current?.identity()!=next.identity() || ((next.kind=="music" || next.kind=="message") && (current?.title!=next.title || current?.detail!=next.detail))
+        val changed = current?.identity()!=next.identity() || ((next.kind=="music" || next.kind=="message") && (current?.title!=next.title || current?.detail!=next.detail || current?.packageName!=next.packageName))
         if(changed && autoCollapseAt==0L && !ringing() && !browsing && !inboxOpen && flash==null)expanded=false
         current = next
         selectedId=next.identity()
@@ -889,12 +890,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if (!expanded) { expanded = true;if(flash!=null){autoCollapseAt=SystemClock.uptimeMillis()+expandedMs();flashUntil=autoCollapseAt+compactMs()};render();return }
         if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(flash!=null){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
         if (keyguard.isKeyguardLocked) return
-        if (c.kind == "music" && y > (panel?.topHeight ?: 0f) + dp(92f)) {
+        if (c.kind == "music" && y > (panel?.topHeight ?: 0f) + dp(89f)) {
             if(c.demoId!=null)return
-            NowPlayingBus.state.value?.transport?.let {
-                val fraction = x / (panel?.visualWidth?.coerceAtLeast(1f) ?: 1f)
-                when { fraction < .415f -> it.previous(); fraction > .585f -> it.next(); else -> it.playPause() }
-            }
+            val v=panel ?: return
+            val control=MusicInteraction.control(x,y,v.visualWidth,v.topHeight,density) ?: return
+            NowPlayingBus.state.value?.transport?.let{when(control){-1->it.previous();0->it.playPause();1->it.next()}}
         } else if (c.kind == "timer" && y > (panel?.topHeight ?: 0f) + dp(58f)) {
             RunningTimerBus.state.value?.actions?.firstOrNull()?.intent?.let { runCatching { it.send() } }
         } else if (c.kind == "call" && y > (panel?.topHeight ?: 0f) + dp(58f)) {
@@ -922,8 +922,59 @@ class NexoraOverlay(private val service: AccessibilityService) {
         else if (c.key != null) CutoutNotificationListenerService.openFromInbox(c.key,service,c.packageName)
         else { expanded = false; render() }
     }
+    private data class SeekTarget(val transport:MediaTransport?,val title:String?,val artist:String?,val duration:Long,val demoId:Long?,val mediaId:String?=null)
+    private data class PendingSeek(val target:SeekTarget,val position:Long,val sentAt:Long,val until:Long)
     private class TextEntry(var value:String="",var width:Int=-1,var size:Float=0f,var bold:Boolean=false,var result:String="")
     private inner class IslandView : View(service) {
+        private var seeking:SeekTarget?=null
+        private var seekFraction=0f
+        private var pendingSeek:PendingSeek?=null
+        private var demoSeekId:Long?=null
+        private var demoFraction=.60f
+        private fun seekTarget():SeekTarget?{
+            if(preview || card.kind!="music" || !open)return null
+            card.demoId?.let{return SeekTarget(null,card.title,card.detail,MusicInteraction.DEMO_DURATION_MS,it)}
+            val state=NowPlayingBus.state.value ?: return null
+            val duration=state.progress?.durationMs?.takeIf{it>0L} ?: return null
+            if(!state.seekSupported)return null
+            return SeekTarget(state.transport,state.title,state.artist,duration,null,state.mediaId)
+        }
+        private fun beginSeek(x:Float,y:Float):Boolean{
+            if(card.kind!="music" || !open || !MusicInteraction.railHit(x,y,visualWidth,topHeight,density))return false
+            touchActive=false
+            val target=seekTarget() ?: return true
+            seeking=target;pendingSeek=null
+            seekFraction=MusicInteraction.fraction(x,visualWidth,dp(MusicInteraction.RAIL_MARGIN_DP)) ?: 0f
+            if(card.demoId==null){autoCollapseAt=0L;autoFocus=null;scheduleRender()}
+            if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            invalidate();return true
+        }
+        private fun finishSeek(x:Float){
+            val target=seeking ?: return
+            seeking=null
+            if(target!=seekTarget()){invalidate();return}
+            val fraction=MusicInteraction.fraction(x,visualWidth,dp(MusicInteraction.RAIL_MARGIN_DP)) ?: return
+            val pos=MusicInteraction.position(fraction,target.duration) ?: return
+            if(target.demoId!=null){demoSeekId=target.demoId;demoFraction=fraction;invalidate();return}
+            if(target.transport?.seekTo(pos)==true){
+                val now=SystemClock.elapsedRealtime()
+                pendingSeek=PendingSeek(target,pos,now,now+1500L)
+                performClick()
+                if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+            invalidate()
+        }
+        private fun visualMediaPosition(media:MediaProgress?,now:Long):Long?{
+            if(seeking==null && pendingSeek==null)return media?.positionAt(now)
+            val target=seekTarget()
+            seeking?.let{if(it==target)return MusicInteraction.position(seekFraction,it.duration) else seeking=null}
+            pendingSeek?.let{p->
+                val actual=media?.positionAt(now)
+                if(target!=p.target || now>=p.until || (actual!=null && (media?.anchorUptimeMs ?: Long.MIN_VALUE)>=p.sentAt && MusicInteraction.confirmed(actual,p.position,p.target.duration)))pendingSeek=null
+                else return p.position
+            }
+            return media?.positionAt(now)
+        }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rect = RectF()
         private val path = Path()
@@ -961,6 +1012,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private var cachedAlbum:android.graphics.Bitmap?=null
         private var previousAlbum:Bitmap?=null
         private var previousAtmosphere:RadialGradient?=null
+        private var previousAlbumShader:LinearGradient?=null
         private var albumChangedAt=0L
         private var albumTint=VIOLET
         private var albumShader:LinearGradient=signature
@@ -980,11 +1032,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         private var cachedPhoto:android.graphics.Bitmap?=null
         fun updateAssets(){
+            if(demoSeekId!=card.demoId){demoSeekId=card.demoId;demoFraction=.60f}
             val playing=if(card.kind=="music" && !preview && card.demoId==null)NowPlayingBus.state.value else null
             val art=playing?.albumArt ?: playing?.let{player->MediaArtBus.state.value?.takeIf{it.packageName==player.packageName}?.art}
             val next=art?.asAndroidBitmap()?.takeUnless{it.isRecycled}
-            if(next!==cachedAlbum){previousAlbum=if(card.kind=="music" && performance.tier!=PerformanceTier.LITE)cachedAlbum else null;previousAtmosphere=if(previousAlbum!=null)musicAtmosphere else null;albumChangedAt=SystemClock.uptimeMillis();cachedAlbum=next;refreshAlbumTint(next)}
-            if(card.kind!="music"){previousAlbum=null;previousAtmosphere=null}
+            if(next!==cachedAlbum){
+                val crossfade=card.kind=="music" && !reducedMotion && performance.tier!=PerformanceTier.LITE
+                previousAlbum=if(crossfade)cachedAlbum else null
+                previousAtmosphere=if(crossfade)musicAtmosphere else null
+                previousAlbumShader=if(crossfade)albumShader else null
+                albumChangedAt=SystemClock.uptimeMillis();cachedAlbum=next;refreshAlbumTint(next)
+            }
+            if(card.kind!="music"){previousAlbum=null;previousAtmosphere=null;previousAlbumShader=null}
             cachedPhoto=if(card.kind!="call" || keyguard.isKeyguardLocked)null else OnCallBus.state.value?.photo?.asAndroidBitmap()?.takeUnless{it.isRecycled}
         }
         private fun syncDrawOrigin(){val lp=params ?: return;drawX=NexoraPolicy.centeredDrawOffset(visualX,visualWidth,width.toFloat(),screenWidthPx/2f+lp.x);drawY=visualY-lp.y}
@@ -1026,7 +1085,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         var floating=false
         var count = 1; var index = 0; var open = false; var preview = false
         init { isClickable = true; contentDescription = "NEXORA live activity" }
-        fun cancelInput(){touchActive=false;notchRoute=false;cancelNotchGesture();inboxDrag=false;inboxDownKey=null;inboxVelocity?.recycle();inboxVelocity=null;inboxScroller.forceFinished(true)}
+        fun cancelInput(){seeking=null;pendingSeek=null;touchActive=false;notchRoute=false;cancelNotchGesture();inboxDrag=false;inboxDownKey=null;inboxVelocity?.recycle();inboxVelocity=null;inboxScroller.forceFinished(true)}
         fun enter() {
             cancelInput()
             began = SystemClock.uptimeMillis()
@@ -1058,10 +1117,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
             shader.setLocalMatrix(gradientMatrix)
             paint.shader = shader
         }
-        private fun album(canvas: Canvas,x: Float,y: Float,s: Float,r: Float,bitmap:Bitmap?=cachedAlbum,opacity:Int=255) {
+        private fun album(canvas: Canvas,x: Float,y: Float,s: Float,r: Float,bitmap:Bitmap?=cachedAlbum,opacity:Int=255,placeholder:LinearGradient?=null) {
             rect.set(x,y,x+s,y+s)
             if(bitmap==null || bitmap.isRecycled) {
-                gradient(x,y,s,s);paint.alpha=opacity
+                gradient(x,y,s,s);placeholder?.let{it.setLocalMatrix(gradientMatrix);paint.shader=it};paint.alpha=opacity
                 canvas.drawRoundRect(rect,r,r,paint)
                 paint.shader=null
             } else {
@@ -1097,14 +1156,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
             // A single album cover travels between compact and expanded geometry.
             // Its corners and size morph together, rather than fading between duplicate images.
             val t=NexoraPolicy.smoothstep(expansion)
-            val mix=if(reducedMotion || performance.tier==PerformanceTier.LITE)1f else NexoraPolicy.phase((SystemClock.uptimeMillis()-albumChangedAt)/1000f,0f,.35f)
+            val mix=if(reducedMotion || performance.tier==PerformanceTier.LITE || previousAlbumShader==null)1f else NexoraPolicy.phase((SystemClock.uptimeMillis()-albumChangedAt)/1000f,0f,.35f)
             if(t>0f){
                 musicMatrix.setScale(w,h)
                 if(mix<1f)previousAtmosphere?.let{color(Color.WHITE,(255*t).toInt());it.setLocalMatrix(musicMatrix);paint.shader=it;canvas.drawRect(0f,0f,w,h,paint)}
                 color(Color.WHITE,(255*t*mix).toInt());musicAtmosphere.setLocalMatrix(musicMatrix);paint.shader=musicAtmosphere
                 canvas.drawRect(0f,0f,w,h,paint);paint.shader=null
             }
-            if(mix>=1f){previousAlbum=null;previousAtmosphere=null}
+            if(mix>=1f){previousAlbum=null;previousAtmosphere=null;previousAlbumShader=null}
             val small=NexoraPolicy.glyphSize(dp(20f),cameraX-cameraRadius-dp(13f),2f*min(cameraY,topHeight-cameraY)-dp(4f))
             val artSize=small+(dp(56f)-small)*t
             val artX=dp(9f)+dp(12f)*t
@@ -1113,7 +1172,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val artAlpha=((w-dp(82f))/dp(40f)).coerceIn(0f,1f)
             if(artSize>0f && artAlpha>0f) {
                 if(artAlpha<.999f)canvas.saveLayerAlpha(0f,0f,w,h,(artAlpha*255).toInt()) else canvas.save()
-                if(mix<1f && previousAlbum!=null)album(canvas,artX,morphArtY,artSize,artRadius,previousAlbum)
+                if(mix<1f && previousAlbumShader!=null)album(canvas,artX,morphArtY,artSize,artRadius,previousAlbum,placeholder=previousAlbumShader)
                 album(canvas,artX,morphArtY,artSize,artRadius,opacity=(255*mix).toInt())
                 canvas.restore()
             }
@@ -1140,28 +1199,33 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(a<.999f) canvas.saveLayerAlpha(0f,0f,w,h,(a*255).toInt()) else canvas.save()
             canvas.translate(0f,dp(4f)*(1f-a))
             val y=topHeight
-            val margin=dp(21f)
+            val margin=dp(MusicInteraction.RAIL_MARGIN_DP)
             val art=dp(56f)
             val artY=y+dp(2f)
             val tx=margin+art+dp(14f)
             text(canvas,if(preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true)"NOW PLAYING" else "PAUSED",tx,artY+dp(10f),9f,albumTint,w-tx-margin,true)
             text(canvas,card.title,tx,artY+dp(29f),15f,Color.WHITE,w-tx-margin,true)
             text(canvas,card.detail.ifBlank{"Now playing"},tx,artY+dp(46f),12f,0xFFBCC0CA.toInt(),w-tx-margin)
-            val barY=y+dp(68f)
+            val barY=y+dp(MusicInteraction.RAIL_Y_DP)
+            val media=if(preview || card.demoId!=null)null else NowPlayingBus.state.value?.progress
+            val now=SystemClock.elapsedRealtime()
+            val total=if(preview || card.demoId!=null)MusicInteraction.DEMO_DURATION_MS else media?.durationMs?.takeIf{it>0L}
+            val pos=if(preview || card.demoId!=null)MusicInteraction.position(if(seeking!=null)seekFraction else demoFraction,MusicInteraction.DEMO_DURATION_MS) else visualMediaPosition(media,now)
+            val progress=if(pos!=null && total!=null)(pos.toDouble()/total).toFloat().coerceIn(0f,1f)else null
             color(blend(0xFF20232D.toInt(),albumTint,.16f))
             canvas.drawRoundRect(margin,barY,w-margin,barY+dp(4f),dp(2f),dp(2f),paint)
-            val progress=if(preview || card.demoId!=null) .60f else NowPlayingBus.state.value?.progress?.fractionAt(SystemClock.elapsedRealtime())
-            if(progress!=null && progress>0f) {
+            if(progress!=null && w>2*margin) {
                 val end=margin+(w-2*margin)*progress.coerceIn(0f,1f)
                 if(performance.tier!=PerformanceTier.LITE){color(albumTint,45);canvas.drawRoundRect(margin,barY-dp(2f),end,barY+dp(6f),dp(4f),dp(4f),paint)}
                 color(Color.WHITE);musicMatrix.setScale((w-2*margin).coerceAtLeast(1f),1f);musicMatrix.postTranslate(margin,barY);musicRail.setLocalMatrix(musicMatrix);paint.shader=musicRail
                 canvas.drawRoundRect(margin,barY,end,barY+dp(4f),dp(2f),dp(2f),paint);paint.shader=null
-                color(blend(albumTint,Color.WHITE,.72f));canvas.drawCircle(end,barY+dp(2f),dp(3f),paint)
+                color(blend(albumTint,Color.WHITE,.72f));canvas.drawCircle(end,barY+dp(2f),dp(if(seeking!=null)5f else 3f),paint)
             }
-            val media=if(preview || card.demoId!=null)null else NowPlayingBus.state.value?.progress
-            fun timeLabel(ms:Long):String{val seconds=ms.coerceAtLeast(0L)/1000L;return String.format(java.util.Locale.ROOT,"%d:%02d",seconds/60,seconds%60)}
-            if(media!=null){text(canvas,timeLabel(media.positionAt(SystemClock.elapsedRealtime())),margin,barY+dp(17f),10f,Color.LTGRAY,dp(60f));media.durationMs?.let{text(canvas,timeLabel(it),w-margin-dp(38f),barY+dp(17f),10f,Color.LTGRAY,dp(38f))}}
-            val buttonsY=y+dp(111f)
+            fun timeLabel(ms:Long):String{val seconds=ms.coerceAtLeast(0L)/1000L;val sec=seconds%60;return (seconds/60).toString()+":"+sec.toString().padStart(2,'0')}
+            if(pos!=null)text(canvas,timeLabel(pos),margin,barY+dp(17f),10f,Color.LTGRAY,dp(60f))
+            if(total!=null)text(canvas,timeLabel(total),w-margin-dp(38f),barY+dp(17f),10f,Color.LTGRAY,dp(38f))
+            if(pendingSeek!=null)text(canvas,"Seeking…",w*.40f,barY+dp(17f),9f,albumTint,w*.25f)
+            val buttonsY=y+dp(MusicInteraction.CONTROL_Y_DP)
             val controls=NexoraPolicy.phase(expansion,.38f,.95f)
             if(controls>0f){
                 if(controls<.999f)canvas.saveLayerAlpha(0f,0f,w,h,(controls*255).toInt())else canvas.save()
@@ -1556,8 +1620,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 drawInbox(canvas,w,h,((h-topHeight)/dp(224f)).coerceIn(0f,1f));if(!reducedMotion && age<.14f)postInvalidateOnAnimation();return}
             if(card.kind=="music") {
                 if(w>dp(105f)) musicLayout(canvas,w,h,expansion,age)
-                if(!reducedMotion && (age<1.3f || preview || card.demoId!=null || NowPlayingBus.state.value?.isPlaying==true))requestEffectFrame()
-                else if(reducedMotion && open && NowPlayingBus.state.value?.isPlaying==true)postInvalidateDelayed(1000L)
+                val playing=NowPlayingBus.state.value?.isPlaying==true
+                val artAnimating=performance.tier!=PerformanceTier.LITE && (previousAlbum!=null || previousAtmosphere!=null) && SystemClock.uptimeMillis()-albumChangedAt<350L
+                if(!reducedMotion && (age<1.3f || artAnimating || (!open && playing) || (!open && card.demoId!=null) || (open && playing && performance.tier==PerformanceTier.ULTRA)))requestEffectFrame()
+                else if(pendingSeek!=null)postInvalidateDelayed(100L)
+                else if(open && playing)postInvalidateDelayed(if(reducedMotion)1000L else 250L)
                 return
             }
             if(card.kind=="energy" || card.kind=="unlock" || card.kind=="lock") {
@@ -1696,6 +1763,14 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 notchRoute=notchAllowed() && geometry?.isRunning!=true && localY in 0f..topHeight &&
                     abs(localX-cameraX)<=cameraRadius+pad+(if(floating)dp(5f)else 0f) && (!floating || eligibleInbox().isNotEmpty())
             }
+            if(seeking!=null){
+                when(event.actionMasked){
+                    MotionEvent.ACTION_MOVE->{if(seeking==seekTarget())MusicInteraction.fraction(localX,visualWidth,dp(MusicInteraction.RAIL_MARGIN_DP))?.let{seekFraction=it} else seeking=null;invalidate()}
+                    MotionEvent.ACTION_UP->finishSeek(localX)
+                    MotionEvent.ACTION_CANCEL,MotionEvent.ACTION_POINTER_DOWN->{seeking=null;invalidate()}
+                }
+                return true
+            }
             if(notchRoute){
                 if(geometry?.isRunning==true){cancelNotchGesture();notchRoute=false;return true}
                 val handled=notchTouch(this,event)
@@ -1705,6 +1780,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             when(event.actionMasked){
                 MotionEvent.ACTION_DOWN->{
                     if(localX !in 0f..visualWidth || localY !in 0f..visualHeight)return false
+                    if(beginSeek(localX,localY))return true
                     // Ignore a touch starting on moving geometry; never classify window motion
                     // as a user swipe, and never trigger a control that moved under a finger.
                     touchActive=geometry?.isRunning!=true

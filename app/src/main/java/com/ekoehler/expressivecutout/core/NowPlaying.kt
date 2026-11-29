@@ -35,6 +35,9 @@ data class NowPlaying(
     val transport: MediaTransport,
     /** Where playback has got to, or null for a session that publishes no position. */
     val progress: MediaProgress? = null,
+    val seekSupported:Boolean=false,
+    val sessionIntent:android.app.PendingIntent?=null,
+    val mediaId:String?=null,
 )
 
 /**
@@ -56,9 +59,10 @@ data class MediaProgress(
 ) {
     /** The position right now, extrapolated from the anchor and clamped to the track length. */
     fun positionAt(nowUptimeMs: Long): Long {
-        val elapsed = ((nowUptimeMs - anchorUptimeMs).coerceAtLeast(0L) * speed).toLong()
-        val position = positionMs + elapsed
-        return durationMs?.let { position.coerceIn(0L, it) } ?: position.coerceAtLeast(0L)
+        val rate=speed.takeIf{it.isFinite() && it>=0f} ?: 0f
+        val elapsed=(nowUptimeMs.toDouble()-anchorUptimeMs.toDouble()).coerceAtLeast(0.0)*rate.toDouble()
+        val position=(positionMs.coerceAtLeast(0L).toDouble()+elapsed).coerceIn(0.0,Long.MAX_VALUE.toDouble()).toLong()
+        return durationMs?.takeIf{it>0L}?.let{position.coerceAtMost(it)} ?: position
     }
 
     /** How far through the track, 0f..1f, or null while the length is unknown. */
@@ -74,4 +78,6 @@ interface MediaTransport {
     fun previous()
     fun playPause()
     fun next()
+    /** True means the session accepted dispatch, not that playback has confirmed the new position. */
+    fun seekTo(positionMs:Long):Boolean=false
 }
