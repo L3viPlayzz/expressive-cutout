@@ -36,7 +36,7 @@ internal object DevCallChipProbe {
             CutoutAccessibilityService.bound.value && prefs.getBoolean("enabled", false) &&
             !prefs.getBoolean("focus_mode", false) && power?.isInteractive == true && keyguard?.isKeyguardLocked == false &&
             context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT &&
-            NexoraCalibration.mode.value == 0 && !prefs.getBoolean("dev_system_calls", false) && call?.ongoing == true &&
+            NexoraCalibration.mode.value == 0 && prefs.getString("active_call_mode","auto")=="nexora" && call?.ongoing == true &&
             call.packageName != context.packageName
     }
 

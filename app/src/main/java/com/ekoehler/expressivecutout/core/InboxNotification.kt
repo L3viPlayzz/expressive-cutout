@@ -11,5 +11,6 @@ data class InboxNotification(
     val progressIndeterminate: Boolean = false,
     val silent: Boolean = false,
     val body: String = "",
+    val clearable: Boolean = false,
 )
 

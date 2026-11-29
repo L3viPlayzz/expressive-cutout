@@ -13,3 +13,6 @@ A native Android live-activity overlay, with a centered camera island, Horizon c
 [Privacy policy](PRIVACY.md) · [GPL-3.0 license](LICENSE) · [Release checklist](RELEASE_CHECKLIST.md).
 
 NEXORA modifications by L3viPlayzz, based on Expressive Cutout by Evan Koehler and contributors. Original notices and upstream documentation are retained in [UPSTREAM_README.md](UPSTREAM_README.md). Source code is distributed under GPL-3.0; corresponding source must remain available when distributing modified binaries.
+
+## Help
+[Optional user guide](USER_GUIDE.md) — setup, controls and troubleshooting.

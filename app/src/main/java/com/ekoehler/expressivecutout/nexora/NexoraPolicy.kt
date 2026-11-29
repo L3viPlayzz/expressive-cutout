@@ -21,7 +21,7 @@ internal object NexoraPolicy {
         !ringing && deadline>0L && now>=deadline
     fun centeredLeft(center:Float,width:Float):Float = center-width/2f
     fun centeredDrawOffset(left:Float,shapeWidth:Float,hostWidth:Float,hostCenter:Float):Float = (hostWidth-shapeWidth)/2f+(left+shapeWidth/2f-hostCenter)
-    fun expandedBodyDp(kind:String):Int = if(kind=="inbox")224 else 100
+    fun expandedBodyDp(kind:String):Int = when(kind){"inbox"->224;"music"->140;else->100}
     fun safeHeight(requested:Int, cameraMinimum:Int):Int = maxOf(requested,cameraMinimum,1)
     fun motionMillis(base:Long, tempo:Int, reduced:Boolean):Long =
         if(reduced)100L else base*tempo.coerceIn(60,150)/100L

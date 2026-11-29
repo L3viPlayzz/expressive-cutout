@@ -13,7 +13,7 @@ class NexoraPolicyTest {
         assertEquals(43f,NexoraPolicy.centeredDrawOffset(81f,238f,324f,200f),.001f)
     }
     @Test fun activeRendererExpandedBodyIsConsistent(){
-        assertEquals(100,NexoraPolicy.expandedBodyDp("music"))
+        assertEquals(140,NexoraPolicy.expandedBodyDp("music"))
         assertEquals(100,NexoraPolicy.expandedBodyDp("energy"))
         assertEquals(224,NexoraPolicy.expandedBodyDp("inbox"))
     }

@@ -734,6 +734,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
                     progressIndeterminate = getProgressDataOrNull(sbn)?.isIndeterminate == true,
                     silent = isSilentNotification(sbn,rankingMap),
                     body = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.take(240).orEmpty(),
+                    clearable = sbn.isClearable && sbn.notification.flags and Notification.FLAG_ONGOING_EVENT == 0,
                 )
             },
         )
@@ -1107,6 +1108,14 @@ class CutoutNotificationListenerService : NotificationListenerService() {
          */
         fun dismiss(key: String) {
             instance?.run { markSuppressed(key); discard(key, onlyIfHeld = false) }
+        }
+
+        /** Only dismiss currently active, explicitly selected, clearable inbox entries. */
+        fun clearInbox(keys:Set<String>) {
+            val listener=instance ?: return
+            if(keys.isEmpty())return
+            val active=runCatching{listener.activeNotifications}.getOrNull() ?: return
+            active.filter{it.key in keys && it.isClearable && it.notification.flags and Notification.FLAG_ONGOING_EVENT == 0 && !CallNotificationParser.isCall(it) && !TimerNotificationParser.isTimer(it)}.forEach{listener.cancel(it.key)}
         }
 
         /** Opens a notification explicitly selected in the inbox without reading its message body. */

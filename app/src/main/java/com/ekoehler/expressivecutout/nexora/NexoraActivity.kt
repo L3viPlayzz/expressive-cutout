@@ -101,7 +101,8 @@ class NexoraActivity : ComponentActivity() {
     }
     override fun onResume(){
         super.onResume()
-        ShizukuState.refresh()
+        if(isDev)ShizukuState.refresh()
+        if(Permissions.isNotificationAccessGranted(this) && !CutoutNotificationListenerService.bound.value)CutoutNotificationListenerService.requestRebind(this)
         if(calibrating) drawCalibration() else drawPage()
     }
     override fun onPause(){
@@ -391,14 +392,13 @@ class NexoraActivity : ComponentActivity() {
                 button("Run full benchmark","54 synthetic events • full motion and rapid stress • scored report"){runBenchmark()}
                 benchmarkResult?.let{result->add(label(result,14f,white));button("Copy report","Copy measured benchmark results"){val clipboard=getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager;clipboard.setPrimaryClip(android.content.ClipData.newPlainText("NEXORA benchmark",result))}}
                 heading("SIGNATURE MOTION")
-                button("Notification Morph","Silk Reveal • local sample"){requestIsland("demo_message")}
+                button("Notification Morph","Color Fusion • local sample"){requestIsland("demo_message")}
                 button("Silent mode","Bell to muted bell • local sample"){requestIsland("demo_silent")}
-                button("Charging • normal","Horizon • two light pulses"){requestIsland("demo_charge")}
-                button("Charging • fast","Horizon • three light pulses"){requestIsland("demo_fast")}
-                toggle("Fast charging preview","DEV only • display at least Fast while charging; not measured adapter power","dev_fast_preview",false)
-                button("Music • Atmosphere","Simulated music player"){requestIsland("demo_music")}
-                button("Charging • superfast","Horizon • four light pulses, simulated"){requestIsland("demo_super")}
-                button("Charging • slow","Horizon • one light pulse, simulated"){requestIsland("demo_slow")}
+                button("Charging • 16.4 W","Lightning Strike • simulated battery power"){requestIsland("demo_charge")}
+                button("Charging • 23.1 W","Lightning Strike • simulated battery power"){requestIsland("demo_fast")}
+                button("Music • AMOLED Fusion","Simulated music player"){requestIsland("demo_music")}
+                button("Charging • 45.0 W","Lightning Strike • simulated battery power"){requestIsland("demo_super")}
+                button("Charging • 5.2 W","Lightning Strike • simulated battery power"){requestIsland("demo_slow")}
                 button("Wi-Fi connection","Sample network: NEXORA Lab"){requestIsland("demo_wifi")}
                 button("Bluetooth connection","Sample accessory: NEXORA Buds"){requestIsland("demo_bluetooth")}
                 button("Wake Signature","Sample locked capsule"){requestIsland("demo_lock")}
@@ -415,7 +415,7 @@ class NexoraActivity : ComponentActivity() {
                         }
                     }
                 }
-                button("Showcase sequence","Four charging tiers and unlock • full animation time"){
+                button("Showcase sequence","Four simulated wattages and unlock • full animation time"){
                     if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false)){Toast.makeText(this,"Enable the Dev Island first",Toast.LENGTH_SHORT).show();return@button}
                     sequenceJob?.cancel();sequenceJob=mainScope.launch{
                         for(event in listOf("demo_slow","demo_charge","demo_fast","demo_super","demo_unlock")){requestIsland(event);delay(6800)}
@@ -427,7 +427,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Multiple notifications","Exercise the inbox and queue"){postTest{TestNotifier.sendPair(this)}}
                 button("Download progress","Exercise live progress"){postTest{TestNotifier.sendProgress(this)}}
                 heading("ADAPTIVE CALL • EXPERIMENTAL")
-                toggle("Use Android for active calls","DEV fallback • incoming calls still use NEXORA; turn off for the chip test","dev_system_calls",false)
+                button("Active call mode",prefs.getString("active_call_mode","auto") ?: "auto"){go("activities")}
                 add(label("Real call only. Keep the NEXORA call tile visible and the Android chip visible. Turn off Use Android for active calls before testing. Tests only the Android call-chip flag for up to 45 seconds. No other status icons are changed.",13f,muted))
                 add(label(DevCallChipProbe.report,13f,white))
                 button("Test system call chip","Temporarily hide the original chip • Shizuku required"){
@@ -476,6 +476,12 @@ class NexoraActivity : ComponentActivity() {
                 toggle("Wake island","Show the compact lock while the lock screen is awake, never on AOD","lock_wake",false)
                 toggle("Other system events","USB, debugging and ringer mode","event_system")
                 heading("CALLS")
+                val callModes=arrayOf("auto","nexora","system")
+                val callLabels=arrayOf("Automatic","NEXORA","System")
+                val callMode=prefs.getString("active_call_mode","auto") ?: "auto"
+                button("Active calls",callLabels[callModes.indexOf(callMode).coerceAtLeast(0)]){
+                    android.app.AlertDialog.Builder(this).setTitle("Active calls").setSingleChoiceItems(callLabels,callModes.indexOf(callMode).coerceAtLeast(0)){dialog,index->prefs.edit().putString("active_call_mode",callModes[index]).apply();dialog.dismiss();drawPage()}.setNegativeButton("Cancel",null).show()
+                }
                 toggle("Hide active call in dialer","Keep the full phone app unobstructed; incoming calls still get priority","hide_in_dialer")
                 add(label("Incoming calls always get priority. Supported answer and decline actions stay available until the dialer confirms the call state.",14f,muted))
             }
@@ -643,6 +649,7 @@ class NexoraActivity : ComponentActivity() {
                 add(label("NEXORA • Developed by L3viPlayzz",13f,muted))
                 button("Open-source licenses","GPL-3.0 • Copyright, credits and source code"){go("licenses")}
                 button("Privacy policy","How NEXORA handles information on your device"){go("privacy")}
+                button("User guide","Optional help and troubleshooting"){runCatching{startActivity(Intent(Intent.ACTION_VIEW,android.net.Uri.parse("https://github.com/L3viPlayzz/expressive-cutout/blob/nexora-momentum/USER_GUIDE.md")))}}
                 button("Reset NEXORA preferences","Restore renderer settings; permissions are not removed"){
                     android.app.AlertDialog.Builder(this).setTitle("Reset NEXORA?").setMessage("This restores the new renderer settings.").setNegativeButton("Cancel",null).setPositiveButton("Reset"){_,_->prefs.edit().clear().putBoolean("enabled",!isDev).apply();go("home")}.show()
                 }
