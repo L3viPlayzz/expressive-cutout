@@ -262,7 +262,7 @@ class NexoraActivity : ComponentActivity() {
         add(label("Minimum safe height on this display: ${cameraMin} dp",12f,muted),8)
         adjustment("Horizontal offset","island_x",-24,24,0," dp")
         adjustment("Vertical offset","island_y_v2",-10,10,0," dp")
-        add(label(tr("Height now adjusts the capsule itself. Camera clearance can limit the smallest height and offsets."),12f,muted))
+        add(label(tr("Height and offset adjust the capsule. It grows when necessary to cover the camera; the screen edge limits upward movement."),12f,muted))
         button("Reset to default","Restore the approved proportions"){
             prefs.edit().remove("island_width").remove("island_height").remove("island_height_v2").remove("island_x").remove("island_y").remove("island_y_v2").apply()
             drawCalibration()

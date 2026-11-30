@@ -138,7 +138,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val width=max(dp(40f),(bounds?.width() ?: dp(14f))+2*pad).roundToInt().coerceAtMost(screen.coerceAtLeast(1))
         val height=if(bounds!=null)max(dp(22f),bounds.height()+dp(12f)).roundToInt() else dp(24f).roundToInt()
         val x=((bounds?.centerX() ?: screen/2f)-width/2f).roundToInt().coerceIn(0,(screen-width).coerceAtLeast(0))
-        val y=if(bounds!=null)(bounds.centerY()-height/2f).roundToInt().coerceAtLeast(0) else floatingTop()
+        val y=if(bounds!=null)(bounds.centerY()-height/2f).roundToInt().coerceAtLeast(0) else PlacementPolicy.floatingOffset(floatingTop(),dp(6f).roundToInt(),dp(prefs.getInt("island_y_v2",0).coerceIn(-10,10).toFloat()))
         val area=Rect(x,y,x+width,y+height)
         if(notchTarget!=null && notchBounds==area)return
         removeNotch()
@@ -757,12 +757,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val requestedHeight = prefs.getInt("island_height_v2",28).coerceIn(20,44)
         val cameraRadius = if(cutout!=null)max(dp(6f), cutout.width() / 2f + dp(1.5f)) else 0f
         val cameraHalfHeight = if(cutout!=null)cutout.height()/2f + dp(1.5f) else 0f
-        val topHeight = NexoraPolicy.safeHeight(dp(requestedHeight.toFloat()).roundToInt(),ceil(cameraHalfHeight*2).toInt())
-        physicalY = cutout?.centerY() ?: (floatingTop()+topHeight/2f)
-        val minY=ceil(physicalY+cameraHalfHeight-topHeight).toInt().coerceAtLeast(0)
-        val maxY=floor(physicalY-cameraHalfHeight).toInt().coerceAtLeast(minY)
-        // Center the thin capsule on the camera, instead of filling the whole status bar.
-        anchorY=if(floating)floatingTop() else (physicalY-topHeight/2f+dp(prefs.getInt("island_y_v2",0).coerceIn(-10,10).toFloat())).roundToInt().coerceIn(minY,maxY)
+        val verticalOffset=dp(prefs.getInt("island_y_v2",0).coerceIn(-10,10).toFloat())
+        val baseHeight=NexoraPolicy.safeHeight(dp(requestedHeight.toFloat()).roundToInt(),ceil(cameraHalfHeight*2).toInt())
+        val vertical=if(cutout!=null)PlacementPolicy.cameraVertical(cutout.centerY(),cameraHalfHeight,baseHeight,verticalOffset) else null
+        val topHeight=vertical?.second ?: baseHeight
+        anchorY=vertical?.first ?: PlacementPolicy.floatingOffset(floatingTop(),dp(6f).roundToInt(),verticalOffset)
+        physicalY=cutout?.centerY() ?: (anchorY+topHeight/2f)
         val hasIndicator=eligibleInbox().isNotEmpty() && !keyguard.isKeyguardLocked && !ringing()
         val compactBase=if(next.kind=="message")max(44f,(cutout?.width() ?: dp(14f))/density+27f) else if(next.kind=="music")136f else if(next.kind=="energy")152f else if(next.kind=="lock" || next.kind=="unlock")144f else 176f
         val compactWidth=min(screenWidth-dp(12f).toInt(),dp(compactBase*scale+(if(hasIndicator && next.kind!="message")12f else 0f)).toInt())

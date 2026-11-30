@@ -28,6 +28,19 @@ class AdaptivePerformanceTest{
         assertFalse(PerformancePolicy.lateInterval(500f,16.7f))
         assertFalse(PerformancePolicy.lateInterval(Float.NaN,16.7f))
     }
+    @Test fun verticalOffsetMovesCenterAndPreservesCamera(){
+        val zero=PlacementPolicy.cameraVertical(40f,12f,28,0f)
+        val down=PlacementPolicy.cameraVertical(40f,12f,28,10f)
+        val up=PlacementPolicy.cameraVertical(40f,12f,28,-10f)
+        assertTrue(down.first+down.second/2f > zero.first+zero.second/2f)
+        assertTrue(up.first+up.second/2f < zero.first+zero.second/2f)
+        for((top,height) in listOf(zero,down,up)){
+            assertTrue(top<=28)
+            assertTrue(top+height>=52)
+        }
+        assertEquals(110,PlacementPolicy.floatingOffset(100,6,10f))
+        assertEquals(94,PlacementPolicy.floatingOffset(100,6,-10f))
+    }
     @Test fun safePlacement(){
         assertTrue(PlacementPolicy.cameraFits(540f,35f,45f,45f,1080f,3f))
         assertFalse(PlacementPolicy.cameraFits(70f,35f,45f,45f,1080f,3f))

@@ -6,6 +6,10 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
 import kotlin.math.min
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.abs
 
 internal enum class PerformanceTier(val effectsHz:Int,val icons:Int,val colors:Int){
     LITE(30,12,24), BALANCED(60,24,40), ULTRA(144,40,64)
@@ -128,5 +132,15 @@ internal object PlacementPolicy{
     fun cameraFits(centerX:Float,centerY:Float,width:Float,height:Float,screenWidth:Float,density:Float):Boolean=
         centerX in screenWidth*.25f..screenWidth*.75f && centerY>0f && centerY<64f*density &&
             width in 1f..72f*density && height in 1f..44f*density
+    /** Shift the visual center while growing the capsule only as needed to cover the camera. */
+    fun cameraVertical(center:Float,half:Float,baseHeight:Int,offset:Float):Pair<Int,Int>{
+        val height=maxOf(baseHeight,ceil(2f*(half+abs(offset))+2f).toInt())
+        val top=(center+offset-height/2f).roundToInt().coerceAtLeast(0)
+        val safeTop=minOf(top,floor(center-half).toInt().coerceAtLeast(0))
+        return safeTop to maxOf(height,ceil(center+half-safeTop).toInt())
+    }
+    /** A floating island can move upward only within its existing status-bar gap. */
+    fun floatingOffset(base:Int,gap:Int,offset:Float):Int=
+        (base+offset.roundToInt()).coerceAtLeast((base-gap).coerceAtLeast(0))
     fun floatingTop(statusTop:Int,cutoutBottom:Int,gap:Int):Int=maxOf(statusTop,cutoutBottom,0)+gap.coerceAtLeast(0)
 }
