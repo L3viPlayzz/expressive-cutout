@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun inboxSwipeRequiresDeliberateHorizontalMotion(){
+        assertEquals(3000L,NexoraPolicy.NOTIFICATION_DWELL_MS)
+        assertTrue(NexoraPolicy.inboxSwipe(90f,12f,60f))
+        assertTrue(NexoraPolicy.inboxSwipe(-90f,12f,60f))
+        assertFalse(NexoraPolicy.inboxSwipe(90f,100f,60f))
+        assertFalse(NexoraPolicy.inboxSwipe(40f,0f,60f))
+        assertFalse(NexoraPolicy.inboxSwipe(Float.NaN,0f,60f))
+    }
     @Test fun collapseKeepsCenterThroughEveryFrame(){
         for(i in 0..340){val q=NexoraPolicy.motionPosition(i/340f,0f);val w=NexoraPolicy.lerp(324f,152f,q);val left=NexoraPolicy.centeredLeft(200f,w);assertEquals(200f,left+w/2f,.001f)}
     }

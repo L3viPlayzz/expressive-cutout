@@ -78,3 +78,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Verify screen-off, unplug, card dismissal, rotation and service stop discard old charge samples and cancel measurement. Verify next session starts without stale wattage.
 - Quick Reply rejects fully and partially obscured Send touches; verify keyboard, legitimate accessibility interactions and Android 10/17 devices.
 - Dependabot configuration requests weekly Gradle and Actions dependency checks; confirm repository settings, alerts and generated PRs before release. This is not a completed vulnerability scan.
+
+## Notification final polish
+- Verify ordinary notifications expand for three seconds then morph directly away; ongoing live activities may remain visible.
+- Verify notch standby draws only the indicator, and horizontal inbox swipes hide only the selected notification revision in the overlay. Android retains notifications; process restart restores the overlay snapshot.
+- Test silent notifications, DND, notification access, per-app exclusions, multiple simultaneous posts and reply actions (only supported Android RemoteInput actions).

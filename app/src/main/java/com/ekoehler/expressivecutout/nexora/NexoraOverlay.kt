@@ -102,10 +102,20 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var inboxMuted:Set<String>?=null
     private var inboxSilent=false
     private var inboxFiltered:List<InboxNotification> = emptyList()
+    /** Locally hidden revisions; Android remains the owner of the actual notifications. */
+    private val dismissedInbox=mutableMapOf<String,Long>()
+    /** Hide only the selected revision, keeping newer posts with the same key eligible. */
+    private fun dismissInbox(item:InboxNotification){
+        dismissedInbox[item.key]=item.postTimeMs
+        inboxSource=null
+        pending.removeAll{it.second.key==item.key && it.second.postTimeMs==item.postTimeMs}
+        if(flash?.key==item.key && flash?.postTimeMs==item.postTimeMs){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null}
+        render()
+    }
     private fun eligibleInbox():List<InboxNotification>{
         if(focused() || !enabled("inbox") || !enabled("notifications")){inboxSource=null;inboxFiltered=emptyList();return emptyList()}
         val source=NotificationInboxBus.items.value;val silent=enabled("silent_notifications")
-        if(source!==inboxSource || mutedApps!=inboxMuted || silent!=inboxSilent){inboxSource=source;inboxMuted=mutedApps;inboxSilent=silent;inboxFiltered=source.filter{it.packageName !in mutedApps && (silent || !it.silent)}}
+        if(source!==inboxSource || mutedApps!=inboxMuted || silent!=inboxSilent){inboxSource=source;inboxMuted=mutedApps;inboxSilent=silent;inboxFiltered=source.filter{it.packageName !in mutedApps && (silent || !it.silent) && dismissedInbox[it.key]!=it.postTimeMs}}
         return inboxFiltered
     }
     private fun openInbox(){
@@ -146,9 +156,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
             private val ink=Paint(Paint.ANTI_ALIAS_FLAG)
             override fun onDraw(canvas:Canvas){
                 super.onDraw(canvas)
-                ink.color=Color.BLACK;val radius=height/2f
-                canvas.drawRoundRect(0f,0f,width.toFloat(),height.toFloat(),radius,radius,ink)
-                ink.color=INDICATOR;canvas.drawCircle(width-dp(6f),height/2f,dp(2.5f),ink)
+                ink.color=INDICATOR
+                canvas.drawCircle(width-dp(6f),height/2f,dp(2f),ink)
             }
             override fun performClick():Boolean{super.performClick();return true}
             override fun onTouchEvent(event:MotionEvent)=notchTouch(this,event)
@@ -387,7 +396,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         show(Card(if(p!=null && !p.isComplete && enabled("live_progress"))"progress" else "message", if(enabled("message_text"))signal.title ?: signal.appName ?: "Notification" else signal.appName ?: "Notification",
                             if(enabled("message_text")) signal.text ?: signal.appName.orEmpty() else signal.appName.orEmpty(), appAccent(signal.packageName), signal.contentIntent, signal.key,
                             p?.takeIf { it.max > 0 }?.let { it.current.toFloat() / it.max },
-                            appIcon(signal.packageName), if(enabled("message_text"))signal.actions.take(8) else emptyList(), packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
+                            appIcon(signal.packageName), if(enabled("message_text"))signal.actions.sortedByDescending{it.reply!=null}.take(8) else emptyList(), packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
                     }
                 }
                 is CutoutSignal.System -> if (!focused() && prefs.getBoolean("events", true)) {
@@ -475,11 +484,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(!connected){
                 pending.removeAll{it.second.key!=null && it.second.demoId==null}
                 if(flash?.kind in listOf("message","progress") && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}
-                inboxOpen=false;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();progressKeys.clear();scheduleRender()
+                inboxOpen=false;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();dismissedInbox.clear();progressKeys.clear();scheduleRender()
             }
         } }
         scope.launch { NotificationInboxBus.removed.collect { key ->
-            progressKeys.remove(key);pending.removeAll{it.second.key==key}
+            progressKeys.remove(key);dismissedInbox.remove(key);pending.removeAll{it.second.key==key}
             if(flash?.key==key){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null}
             scheduleRender()
         } }
@@ -507,6 +516,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         scope.launch { NotificationInboxBus.items.collect { items ->
             val active=items.filter{it.progress!=null || it.progressIndeterminate}.mapTo(mutableSetOf()){it.key}
             progressKeys.retainAll(active)
+            val revisions=items.associate{it.key to it.postTimeMs}
+            if(dismissedInbox.entries.removeAll{revisions[it.key]!=it.value})inboxSource=null
             scheduleRender()
         } }
         render()
@@ -526,6 +537,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(keyguard.isKeyguardLocked && card.kind in setOf("message","progress"))return
         // Incoming calls keep priority until answered or declined.
         val now=SystemClock.uptimeMillis()
+        if(card.key!=null && dismissedInbox[card.key]==card.postTimeMs)return
         if(card.eventType=="CHARGING_STARTED" && flash?.eventType=="CHARGING_STARTED"){flash=card;scheduleRender();return}
         if(card.kind=="progress" && card.key!=null && flash?.key!=card.key && NotificationInboxBus.items.value.any{it.key==card.key && (it.progress!=null || it.progressIndeterminate)} && current?.key==card.key){render();return}
         if(card.key!=null && card.key==flash?.key && card.kind==flash?.kind && (card.kind=="progress" || (card.title==flash?.title && card.detail==flash?.detail))){
@@ -546,8 +558,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept(card.demoId)
         inboxOpen=false;flash=card
         val transientSignature=signatureOnly(card)
-        autoCollapseAt=now+if(card.kind=="energy" && (card.eventType=="CHARGING_STARTED" || card.demoId!=null))expandedMs()+325L else if(card.kind=="unlock")2400L else if(card.kind=="connect" || card.kind=="system")maxOf(2600L,expandedMs()) else expandedMs()
-        flashUntil=autoCollapseAt+if(transientSignature)0L else compactMs()
+        autoCollapseAt=now+if(card.kind=="message")NexoraPolicy.NOTIFICATION_DWELL_MS else if(card.kind=="energy" && (card.eventType=="CHARGING_STARTED" || card.demoId!=null))expandedMs()+325L else if(card.kind=="unlock")2400L else if(card.kind=="connect" || card.kind=="system")maxOf(2600L,expandedMs()) else expandedMs()
+        flashUntil=autoCollapseAt+if(transientSignature || card.kind=="message")0L else compactMs()
         autoFocus=card.kind
         selection=0
         browsing=false
@@ -564,7 +576,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val now=SystemClock.uptimeMillis()
         if(NexoraPolicy.shouldCollapse(now,autoCollapseAt,ringing())){
             autoCollapseAt=0L; expanded=false
-            if(signatureOnly(flash)){flash=null;flashUntil=0L;selectedId=null;selection=0}
+            if(signatureOnly(flash) || flash?.kind=="message"){flash=null;flashUntil=0L;selectedId=null;selection=0}
             else if(flash!=null)flashUntil=NexoraPolicy.compactDeadline(now,flashUntil,compactMs())
         }
         if(now>=flashUntil || flash?.packageName?.let{it in mutedApps}==true) flash=null
@@ -599,7 +611,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         OnCallBus.state.value?.takeIf{!it.ongoing || (!hideCall(it.packageName) && !systemCallOnly(it.packageName))}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, callIntent)) }
         if(!focused() && enabled("timers"))RunningTimerBus.state.value?.let { result.add(Card("timer", it.label ?: "Timer", "", BLUE, timerIntent)) }
-        if (browsing && !focused() && enabled("inbox") && enabled("notifications")) NotificationInboxBus.items.value.forEach {
+        if (browsing && !focused() && enabled("inbox") && enabled("notifications")) eligibleInbox().forEach {
             if (it.packageName !in mutedApps && it.key != flash?.key && result.none{card->card.key==it.key} && (enabled("silent_notifications") || !it.silent)) result.add(Card("message", if(enabled("message_text"))it.title else it.appName, it.appName, appAccent(it.packageName), key = it.key, appIcon=appIcon(it.packageName),packageName=it.packageName,appName=it.appName,postTimeMs=it.postTimeMs))
         }
         if(browsing && result.none{it.kind=="message" || it.kind=="progress"})browsing=false
@@ -908,7 +920,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val top=panel?.topHeight ?: return
             if(y<top){closeInbox();return}
             if(y<top+dp(32f) && x>=(panel?.visualWidth ?: 0f)-dp(64f)){
-                CutoutNotificationListenerService.clearInbox(inboxRows.filter{it.clearable}.map{it.key}.toSet());return
+                inboxRows.forEach{dismissedInbox[it.key]=it.postTimeMs};inboxSource=null;render();return
             }
             val position=y-top-dp(32f)+inboxScroll
             val row=NexoraPolicy.inboxIndex(position,dp(48f),inboxRows.size) ?: return
@@ -921,7 +933,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         if(signatureOnly(c)){flash=null;flashUntil=0L;expanded=false;selectedId=null;render();return}
         if (!expanded) { expanded = true;if(flash!=null){autoCollapseAt=SystemClock.uptimeMillis()+expandedMs();flashUntil=autoCollapseAt+compactMs()};render();return }
-        if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(flash!=null){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
+        if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(c.kind=="message"){flash=null;flashUntil=0L;browsing=false;selectedId=null}else if(flash!=null){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
         if (keyguard.isKeyguardLocked) return
         if (c.kind == "music" && y > (panel?.topHeight ?: 0f) + dp(89f)) {
             if(c.demoId!=null)return
@@ -1108,6 +1120,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private var inboxDrag=false
         private var inboxStartScroll=0f
         private var inboxDownKey:String?=null
+        private var inboxDownRevision:Long?=null
+        private var inboxSwipe=0f
         private var maxTravel=0f
         private var downTime = 0L
         var cameraX = 0f; var cameraY = 0f; var cameraRadius = 0f; var cameraHalfHeight=0f; var topHeight = 0f
@@ -1118,7 +1132,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         var floating=false
         var count = 1; var index = 0; var open = false; var preview = false
         init { isClickable = true; contentDescription = "NEXORA live activity" }
-        fun cancelInput(){seeking=null;pendingSeek=null;touchActive=false;notchRoute=false;cancelNotchGesture();inboxDrag=false;inboxDownKey=null;inboxVelocity?.recycle();inboxVelocity=null;inboxScroller.forceFinished(true)}
+        fun cancelInput(){seeking=null;pendingSeek=null;touchActive=false;notchRoute=false;cancelNotchGesture();inboxDrag=false;inboxDownKey=null;inboxDownRevision=null;inboxSwipe=0f;inboxVelocity?.recycle();inboxVelocity=null;inboxScroller.forceFinished(true)}
         fun enter() {
             cancelInput()
             began = SystemClock.uptimeMillis()
@@ -1569,7 +1583,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 val first=(inboxScroll/dp(48f)).toInt()
                 for(row in first until min(first+5,inboxRows.size)){
                     val item=inboxRows[row];val yy=listTop+dp(48f)*row-inboxScroll
-                    val pressed=inboxDownKey==item.key && touchActive && !inboxDrag
+                    val selected=inboxDownKey==item.key && inboxDownRevision==item.postTimeMs && touchActive
+                    val pressed=selected && !inboxDrag
+                    canvas.save()
+                    if(selected && inboxSwipe!=0f)canvas.translate(inboxSwipe,0f)
                     val tone=appAccent(item.packageName)
                     color(blend(Color.BLACK,tone,if(pressed).32f else .18f))
                     canvas.drawRoundRect(l,yy+dp(2f),r-dp(5f),yy+dp(46f),dp(10f),dp(10f),paint)
@@ -1586,6 +1603,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         color(blend(Color.BLACK,tone,.27f));canvas.drawRoundRect(r-dp(61f),yy+dp(7f),r-dp(5f),yy+dp(41f),dp(10f),dp(10f),paint)
                         text(canvas,tr("Reply"),r-dp(49f),yy+dp(27f),11f,tone,dp(43f),true)
                     }else text(canvas,stamp,r-dp(39f),yy+dp(18f),9f,0xFF9DA1AA.toInt(),dp(32f))
+                    canvas.restore()
                 }
                 canvas.restore()
                 if(inboxMaxScroll()>0f){
@@ -1776,6 +1794,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         canvas.drawRoundRect(bx,y+dp(57f),bx+bw,y+dp(89f),dp(16f),dp(16f),paint)
                         text(canvas,if(action.reply!=null)tr("Reply") else action.title,bx+dp(10f),y+dp(77f),12f,Color.WHITE,bw-dp(20f),true)
                     }
+                } else if(card.kind=="message" && (card.key!=null || card.intent!=null)) {
+                    color(0xFF24262A.toInt());canvas.drawRoundRect(left,y+dp(57f),w-left,y+dp(89f),dp(16f),dp(16f),paint)
+                    text(canvas,tr("Open"),left+dp(12f),y+dp(77f),12f,Color.WHITE,w-2*left-dp(24f),true)
                 } else if(card.kind!="message") {
                     val action=if(card.kind=="timer")RunningTimerBus.state.value?.actions?.firstOrNull()?.title else null
                     text(canvas,action ?: if(card.intent!=null||card.key!=null) "Open  •  Swipe to switch" else if(keyguard.isKeyguardLocked && card.kind=="call") "Unlock to manage call" else "Swipe to switch",left,y+dp(74f),12f,accent,w-2*left)
@@ -1824,10 +1845,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     downX=event.rawX;downY=event.rawY;downTime=SystemClock.uptimeMillis()
                     downCard=card.identity();downExpanded=open;maxTravel=0f
                     inboxScroller.forceFinished(true);inboxVelocity?.recycle();inboxVelocity=null
-                    inboxDrag=false;inboxStartScroll=inboxScroll
+                    inboxDrag=false;inboxSwipe=0f;inboxDownRevision=null;inboxStartScroll=inboxScroll
                     inboxListTouch=card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f)
                     if(inboxListTouch){inboxVelocity=android.view.VelocityTracker.obtain();inboxVelocity?.addMovement(event)}
                     inboxDownKey=if(card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))inboxRows.getOrNull(((localY-topHeight-dp(32f)+inboxScroll)/dp(48f)).toInt())?.key else null
+                    inboxDownRevision=inboxRows.firstOrNull{it.key==inboxDownKey}?.postTimeMs
                     if(touchActive && card.kind!="inbox" && enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     if(card.kind=="inbox")invalidate()
                     return true
@@ -1837,9 +1859,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     if(downCard!=card.identity() || downExpanded!=open || geometry?.isRunning==true){touchActive=false}
                     if(touchActive && card.kind=="inbox" && inboxListTouch){
                         inboxVelocity?.addMovement(event)
-                        val dy=event.rawY-downY
-                        if(abs(dy)>ViewConfiguration.get(service).scaledTouchSlop)inboxDrag=true
-                        if(inboxDrag){inboxScroll=(inboxStartScroll-dy).coerceIn(0f,inboxMaxScroll());invalidate()}
+                        val dy=event.rawY-downY;val dx=event.rawX-downX
+                        val slop=ViewConfiguration.get(service).scaledTouchSlop.toFloat()
+                        if(!inboxDrag && inboxDownKey!=null && (inboxSwipe!=0f || NexoraPolicy.inboxSwipe(dx,dy,slop))){inboxSwipe=dx.coerceIn(-visualWidth,visualWidth);invalidate()}
+                        else if(inboxSwipe==0f){if(abs(dy)>slop)inboxDrag=true;if(inboxDrag){inboxScroll=(inboxStartScroll-dy).coerceIn(0f,inboxMaxScroll());invalidate()}}
                     }
                     return true
                 }
@@ -1849,6 +1872,13 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     touchActive=false
                     if(!valid){inboxVelocity?.recycle();inboxVelocity=null;return true}
                     if(card.kind=="inbox"){
+                        if(inboxSwipe!=0f){
+                            val item=inboxRows.firstOrNull{it.key==inboxDownKey && it.postTimeMs==inboxDownRevision}
+                            val dx=event.rawX-downX;val dy=event.rawY-downY
+                            inboxSwipe=0f;inboxVelocity?.recycle();inboxVelocity=null
+                            if(item!=null && NexoraPolicy.inboxSwipe(dx,dy,max(dp(48f),visualWidth*.24f))){if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);dismissInbox(item)}
+                            invalidate();return true
+                        }
                         if(inboxDrag){
                             inboxVelocity?.addMovement(event);inboxVelocity?.computeCurrentVelocity(1000,ViewConfiguration.get(service).scaledMaximumFlingVelocity.toFloat())
                             val speed=-(inboxVelocity?.yVelocity ?: 0f)
@@ -1857,7 +1887,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         inboxVelocity?.recycle();inboxVelocity=null
                         if(!inboxDrag && maxTravel<ViewConfiguration.get(service).scaledTouchSlop && SystemClock.uptimeMillis()-downTime<ViewConfiguration.getLongPressTimeout()){
                             val key=if(localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))inboxRows.getOrNull(((localY-topHeight-dp(32f)+inboxScroll)/dp(48f)).toInt())?.key else null
-                            if(key==inboxDownKey && (key!=null || localY<topHeight+dp(32f))){if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);performClick();tap(localX,localY)}
+                            if(key==inboxDownKey && (key==null || inboxRows.firstOrNull{it.key==key}?.postTimeMs==inboxDownRevision) && (key!=null || localY<topHeight+dp(32f))){if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);performClick();tap(localX,localY)}
                         }
                         inboxDrag=false;invalidate();return true
                     }

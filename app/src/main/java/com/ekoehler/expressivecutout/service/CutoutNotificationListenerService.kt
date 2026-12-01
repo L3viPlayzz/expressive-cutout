@@ -941,9 +941,9 @@ class CutoutNotificationListenerService : NotificationListenerService() {
      */
     private fun Notification.surfaceableActions(): List<CutoutSignal.Notification.Action> =
         actions.orEmpty().mapNotNull { action ->
-            val title = action.title?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val intent = action.actionIntent ?: return@mapNotNull null
             val reply=action.safeReplyInput()
+            val title = action.title?.toString()?.takeIf { it.isNotBlank() } ?: if(reply!=null) "Reply" else return@mapNotNull null
             if(reply==null && (!action.remoteInputs.isNullOrEmpty() || !action.dataOnlyRemoteInputs.isNullOrEmpty()))return@mapNotNull null
             if(android.os.Build.VERSION.SDK_INT>=31 && action.isAuthenticationRequired)return@mapNotNull null
             CutoutSignal.Notification.Action(title, intent, reply)

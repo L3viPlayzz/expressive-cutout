@@ -2,6 +2,10 @@ package com.ekoehler.expressivecutout.nexora
 
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
+    const val NOTIFICATION_DWELL_MS=3000L
+    /** Horizontal row dismissal must not be confused with vertical scrolling. */
+    fun inboxSwipe(dx:Float,dy:Float,threshold:Float):Boolean =
+        dx.isFinite() && dy.isFinite() && threshold.isFinite() && threshold>0f && kotlin.math.abs(dx)>=threshold && kotlin.math.abs(dx)>kotlin.math.abs(dy)*1.35f
     /** A delayed UI callback must still deliver a complete compact dwell. */
     fun compactDeadline(now:Long, previous:Long, dwell:Long):Long = maxOf(previous,now+dwell.coerceAtLeast(0L))
     fun nextRefresh(now:Long,collapse:Long,expiry:Long):Long? = listOf(collapse,expiry).filter{it>0L}.minOrNull()?.let{maxOf(now+1L,it)}
