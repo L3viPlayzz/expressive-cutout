@@ -108,3 +108,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Verify play/pause, skip and seeking while switching between two players or tracks; gestures must not activate a replacement session. Unknown action masks retain compatibility fallback.
 - Check new tracks clear stale cached cover art, delayed show events are still current, and lock-screen playback stays passive. Tests added for media-session identity.
 - CI and physical device verification remain release gates.
+
+## Stability round — build 133 (charging)
+- Check unplug, paused charging, status unknown and a charger switch while measurements are pending; no previous-session wattage may survive.
+- Charging detection accepts nonzero Android plug types and clamps malformed battery percentages. Device current remains a net battery estimate, not adapter power.

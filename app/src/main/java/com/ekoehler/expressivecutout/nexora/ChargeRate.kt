@@ -4,6 +4,8 @@ package com.ekoehler.expressivecutout.nexora
 internal enum class ChargeRate(val title:String,val badge:String) {
     UNKNOWN("Charging",""), SLOW("Slow charging","Slow"), NORMAL("Charging","Normal"), FAST("Fast charging","Fast"), SUPERFAST("Superfast charging","Super");
     companion object {
+        /** A plugged-in device is not necessarily charging. */
+        fun canSample(plugged:Boolean,charging:Boolean):Boolean=plugged && charging
         fun watts(currentMicroamps:Int,voltageMillivolts:Int):Float? {
             if(currentMicroamps<=0 || voltageMillivolts !in 2500..10000)return null
             return (currentMicroamps.toDouble()*voltageMillivolts/1_000_000_000.0).toFloat().takeIf{it in .1f..100f}

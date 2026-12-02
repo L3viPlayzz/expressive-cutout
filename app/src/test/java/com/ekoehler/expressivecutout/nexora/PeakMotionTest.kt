@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PeakMotionTest {
+    @Test fun batterySamplingRequiresActualCharging(){
+        assertTrue(ChargeRate.canSample(true,true))
+        assertFalse(ChargeRate.canSample(true,false))
+        assertFalse(ChargeRate.canSample(false,true))
+    }
     @Test fun chargePulseHasDistinctCadence(){
         assertEquals(0f,PeakMotion.chargePulse(0f,ChargeRate.FAST),.001f)
         assertEquals(0f,PeakMotion.chargePulse(Float.NaN,ChargeRate.FAST),.001f)

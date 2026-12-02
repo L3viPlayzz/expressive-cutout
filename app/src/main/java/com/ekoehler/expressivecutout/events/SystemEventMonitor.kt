@@ -660,11 +660,9 @@ class SystemEventMonitor(
         val rawLevel = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val isPlugged = plugged == BatteryManager.BATTERY_PLUGGED_AC ||
-            plugged == BatteryManager.BATTERY_PLUGGED_USB ||
-            plugged == BatteryManager.BATTERY_PLUGGED_WIRELESS
+        val isPlugged = plugged != 0
 
-        val level = if (scale > 0 && rawLevel >= 0) (rawLevel * 100 / scale) else getBatteryLevel(context)
+        val level = if (scale > 0 && rawLevel >= 0) (rawLevel.toLong()*100L/scale).coerceIn(0L,100L).toInt() else getBatteryLevel(context)
         BatteryBus.publish(BatteryStatus(level, isPlugged))
 
         if (!isPlugged) {

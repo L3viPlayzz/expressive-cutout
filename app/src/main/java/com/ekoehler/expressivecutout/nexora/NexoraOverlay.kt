@@ -193,7 +193,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var measuredWatts:Float?=null
     private val chargeSamples=ArrayDeque<Float>(3)
     /** Sample only while a transient charging card or an expanded live card is selected. */
-    private fun chargeVisible()=current?.eventType=="CHARGING_STARTED" && current?.demoId==null && (expanded || flash?.eventType=="CHARGING_STARTED")
+    private fun chargeVisible()=current?.eventType=="CHARGING_STARTED" && current?.demoId==null && ChargeRate.canSample(plugged,batteryStatus==android.os.BatteryManager.BATTERY_STATUS_CHARGING) && (expanded || flash?.eventType=="CHARGING_STARTED")
     private var chargeJob:Job?=null
     private var chargeSession=0
     /** Cancel sampling and discard measurements whenever the selected charge session ends. */
@@ -217,7 +217,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         ChargeRate.watts(current,voltage)
                     }.getOrNull()
                 }
-                if(!isActive || chargeSession!=session || !chargeVisible())break
+                if(!isActive || chargeSession!=session || !displayAwake() || !chargeVisible())break
                 measuredWatts=sample
                 if(sample==null)chargeSamples.clear() else {
                     if(chargeSamples.size>=3)chargeSamples.removeFirst()
@@ -232,11 +232,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(base.eventType!="CHARGING_STARTED" || !plugged || base.demoId!=null)return base
         val pct=batteryLevel.takeIf{it>=0} ?: base.progress?.let{(it*100).roundToInt()}
         val full=batteryStatus==android.os.BatteryManager.BATTERY_STATUS_FULL
-        val paused=batteryStatus==android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING
-        val title=when{full->"Fully charged";paused->"Charging paused";else->chargeRate.title}
+        val paused=batteryStatus==android.os.BatteryManager.BATTERY_STATUS_NOT_CHARGING || batteryStatus==android.os.BatteryManager.BATTERY_STATUS_DISCHARGING
+        val title=when{full->"Fully charged";paused->"Charging paused";batteryStatus!=android.os.BatteryManager.BATTERY_STATUS_CHARGING->"Connected";else->chargeRate.title}
         val subtitle=buildString{
             if(pct!=null)append("$pct%")
-            if(!full && !paused){
+            if(!full && !paused && batteryStatus==android.os.BatteryManager.BATTERY_STATUS_CHARGING){
                 if(isNotEmpty())append(" • ")
                 append(measuredWatts?.let{String.format(java.util.Locale.ROOT,"≈ %.1f W",it)} ?: tr("Measuring…"))
             }
@@ -399,7 +399,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 is CutoutSignal.System -> if (!focused() && prefs.getBoolean("events", true)) {
                     val t = signal.type.name
                     if(!BuildConfig.NEXORA_DEV && (t.startsWith("ADB_") || t.startsWith("WIRELESS_DEBUGGING_")))return@collect
-                    if(t=="CHARGING_STOPPED"){if(flash?.eventType=="CHARGING_STARTED"){flash=null;autoCollapseAt=0L;autoFocus=null;render()};pending.removeAll{it.second.eventType=="CHARGING_STARTED"};return@collect}
+                    if(t=="CHARGING_STOPPED"){chargeSession++;stopChargeSampling();pending.removeAll{it.second.eventType=="CHARGING_STARTED" && it.second.demoId==null};if(flash?.eventType=="CHARGING_STARTED" && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null};scheduleRender();return@collect}
                     if(t=="DEVICE_LOCKED"){hadLockedScreen=true;return@collect}
                     if(t=="DEVICE_UNLOCKED"){confirmedUnlock();return@collect}
                     val kind = when {
@@ -416,7 +416,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         else -> BLUE
                     }
                     val charging=t=="CHARGING_STARTED" || t=="CHARGING_COMPLETE"
-                    if(t=="CHARGING_STARTED")measuredWatts=null
+                    if(t=="CHARGING_STARTED"){chargeSession++;stopChargeSampling()}
                     val pct=signal.payload.collapsedBadgeText?.trim()?.removeSuffix("%")?.toIntOrNull()?.coerceIn(0,100)
                         ?: batteryLevel.takeIf{it>=0}
                     val detail=signal.payload.subtitle.orEmpty()
