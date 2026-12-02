@@ -112,21 +112,7 @@ class QuickReplyActivity:ComponentActivity(){
         root.addView(editor,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
         val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END}
         val cancel=Button(this).apply{text=tr("Cancel");isAllCaps=false;setOnClickListener{finish()}}
-        val send=object:Button(this){
-            private var blockedTouch=false
-            override fun onFilterTouchEventForSecurity(event:android.view.MotionEvent):Boolean{
-                val down=event.actionMasked==android.view.MotionEvent.ACTION_DOWN
-                val obscured=(event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
-                blockedTouch=QuickReplyPolicy.blockTouch(blockedTouch,down,obscured)
-                if(blockedTouch){
-                    val cancelEvent=android.view.MotionEvent.obtain(event)
-                    cancelEvent.action=android.view.MotionEvent.ACTION_CANCEL
-                    try{onTouchEvent(cancelEvent)}finally{cancelEvent.recycle()}
-                    return false
-                }
-                return super.onFilterTouchEventForSecurity(event)
-            }
-        }.apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
+        val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
         actions.addView(cancel);actions.addView(send);root.addView(actions)
         editor.doAfterTextChanged{send.isEnabled=!sending && QuickReplyPolicy.validText(it?.toString().orEmpty())}
         send.setOnClickListener{
@@ -159,6 +145,25 @@ class QuickReplyActivity:ComponentActivity(){
         lifecycleScope.launch{OnCallBus.state.collect{if(it?.ongoing==false)finish()}}
         lifecycleScope.launch{NotificationInboxBus.removed.collect{if(it==chosen.key)finish()}}
         lifecycleScope.launch{AppPreferences(applicationContext).disabledPackages.collect{if(chosen.pkg in it)finish()}}
+    }
+    private var blockedTouch=false
+    /** Filter at the activity boundary before any child can discard an obscured event.
+     * Cancel the entire gesture with a clean CANCEL, then refuse all remaining events until DOWN.
+     * Native buttons remain compatible with ComponentActivity and accessibility actions.
+     */
+    override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean{
+        val down=event.actionMasked==android.view.MotionEvent.ACTION_DOWN
+        val obscured=(event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
+        val previouslyBlocked=blockedTouch
+        blockedTouch=QuickReplyPolicy.blockTouch(blockedTouch,down,obscured)
+        if(blockedTouch){
+            if(!previouslyBlocked || down){
+                val cancelEvent=android.view.MotionEvent.obtain(event.downTime,event.eventTime,android.view.MotionEvent.ACTION_CANCEL,event.x,event.y,event.metaState)
+                try{super.dispatchTouchEvent(cancelEvent)}finally{cancelEvent.recycle()}
+            }
+            return true
+        }
+        return super.dispatchTouchEvent(event)
     }
     override fun onResume(){super.onResume();if(!QuickReply.allowed(this))finish()}
     override fun onPause(){input?.text?.clear();finish();super.onPause()}

@@ -191,3 +191,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 | 48-hour daily-use battery and crash observation | Yes | Not run |
 
 Signing, Play policy, GPL corresponding source, privacy disclosures and required closed testing remain publication prerequisites. No release or upload has been authorized by this source milestone.
+
+## Build 150 — lint hotfix
+- Both original debug APKs compiled and unit tests and packaged-manifest checks passed, but both lint jobs rejected the custom platform Button subclass (`AppCompatCustomView`). Keep native Button and move full-gesture obscuration filtering to the Activity dispatch boundary, before child filtering. No lint suppression, dependency changes or version bump. Rebuild both editions and the unsigned release AAB; physical reply gesture tests still required.
