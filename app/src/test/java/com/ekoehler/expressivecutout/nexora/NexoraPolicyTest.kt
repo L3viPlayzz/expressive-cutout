@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun obsoleteRemovalDoesNotClearReplacement(){
+        assertFalse(NexoraPolicy.removalMatches(200L,100L))
+        assertTrue(NexoraPolicy.removalMatches(200L,200L))
+        assertTrue(NexoraPolicy.removalMatches(null,100L))
+    }
     @Test fun invalidGestureCannotBecomeTap(){
         assertEquals(3,NexoraPolicy.gesture(Float.NaN,0f,20f,10L))
         assertEquals(3,NexoraPolicy.gesture(0f,0f,0f,10L))

@@ -134,3 +134,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 ## Stability round — build 140 (packaged release checks)
 - CI now checks the actual packaged debug APK manifest for edition identity, network permissions, Consumer-only restrictions and private reply activity. A failing gate must be investigated rather than bypassed.
 - Build labels are development milestones, not evidence that every workflow or hardware test passed. Verify the final commit's actual artifacts and test reports before release.
+
+## Stability round — build 141 (notification revisions)
+- Ignore late removal callbacks for replaced notifications and isolate malformed rows when recounting; one app's notification cannot stop the remaining inbox from updating.

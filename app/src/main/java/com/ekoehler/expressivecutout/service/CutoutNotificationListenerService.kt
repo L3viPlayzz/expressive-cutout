@@ -712,7 +712,11 @@ class CutoutNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if(instance!==this)return
-        sbn?.key?.let{NotificationInboxBus.remove(it)}
+        if(sbn!=null){
+            val replacement=runCatching{getActiveNotifications(arrayOf(sbn.key))?.firstOrNull{it.key==sbn.key && it.postTime!=sbn.postTime}}.getOrNull()
+            if(replacement!=null){queueRecount();return}
+            NotificationInboxBus.remove(sbn.key,sbn.postTime)
+        }
         if (sbn != null && CallNotificationParser.isCall(sbn)) {
             traceCall("removed key=${sbn.key} pkg=${sbn.packageName}")
         }
@@ -745,8 +749,8 @@ class CutoutNotificationListenerService : NotificationListenerService() {
             Log.w(TAG, "activeNotifications unavailable; keeping previous unread counts")
             return
         }
-        val surfaced = active.filter { it.shouldSurface() && !CallNotificationParser.isCall(it) && !TimerNotificationParser.isTimer(it) }
-        val rows=surfaced.sortedByDescending { it.postTime }.map { sbn ->
+        val rows=active.sortedByDescending { it.postTime }.mapNotNull { sbn -> runCatching {
+                if(!sbn.shouldSurface() || CallNotificationParser.isCall(sbn) || TimerNotificationParser.isTimer(sbn))return@runCatching null
                 val progress=getProgressDataOrNull(sbn)
                 InboxNotification(
                     key = sbn.key,
@@ -760,9 +764,9 @@ class CutoutNotificationListenerService : NotificationListenerService() {
                     silent = isSilentNotification(sbn,rankingMap),
                     body = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.take(240).orEmpty(),
                     clearable = sbn.isClearable && sbn.notification.flags and Notification.FLAG_ONGOING_EVENT == 0,
-                    replyAvailable=sbn.notification.actions.orEmpty().any{it.safeReplyInput()!=null},
+                    replyAvailable=runCatching{sbn.notification.actions.orEmpty().any{it.safeReplyInput()!=null}}.getOrDefault(false),
                 )
-            }
+            }.getOrNull() }
         _unreadCounts.value=UnreadCounts(rows.size,rows.count{!it.silent})
         NotificationInboxBus.update(rows)
     }

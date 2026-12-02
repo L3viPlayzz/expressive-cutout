@@ -3,6 +3,8 @@ package com.ekoehler.expressivecutout.nexora
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
     const val NOTIFICATION_DWELL_MS=3000L
+    /** An old callback may not delete a replacement with the same notification key. */
+    fun removalMatches(active:Long?,removed:Long?):Boolean=active==null || removed==null || active==removed
     /** Waking a device is not proof of an unlock; both Android lock gates must be clear. */
     fun confirmedUnlockAllowed(wasLocked:Boolean,awake:Boolean,keyguardLocked:Boolean,deviceLocked:Boolean):Boolean =
         wasLocked && awake && !keyguardLocked && !deviceLocked
