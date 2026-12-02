@@ -641,7 +641,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if (!focused() && prefs.getBoolean("music", true)) NowPlayingBus.state.value?.takeIf { it.packageName !in mutedApps && !hidePlayer(it.packageName) && (it.isPlaying || (expanded && current?.kind == "music")) }?.let {
             result.add(Card("music", it.title ?: "Now playing", it.artist.orEmpty(), VIOLET, it.sessionIntent,packageName=it.packageName))
         }
-        OnCallBus.state.value?.takeIf{!it.ongoing || (!hideCall(it.packageName) && !systemCallOnly(it.packageName))}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, callIntent)) }
+        OnCallBus.state.value?.takeIf{!it.ongoing || (!hideCall(it.packageName) && !systemCallOnly(it.packageName))}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, it.contentIntent ?: callIntent,packageName=it.packageName,postTimeMs=it.postTimeMs)) }
         if(!focused() && enabled("timers"))RunningTimerBus.state.value?.let { result.add(Card("timer", it.label ?: "Timer", "", BLUE, timerIntent)) }
         if (browsing && !focused() && enabled("inbox") && enabled("notifications")) eligibleInbox().forEach {
             if (it.packageName !in mutedApps && it.key != flash?.key && result.none{card->card.key==it.key} && (enabled("silent_notifications") || !it.silent)) result.add(Card("message", if(enabled("message_text"))it.title else it.appName, it.appName, appAccent(it.packageName), key = it.key, appIcon=appIcon(it.packageName),packageName=it.packageName,appName=it.appName,postTimeMs=it.postTimeMs,silent=it.silent))
@@ -931,7 +931,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
     }
     private fun callButtons():List<CutoutSignal.Notification.Action> {
-        val actions=callActions.filter{it.reply==null}
+        val state=OnCallBus.state.value ?: return emptyList()
+        val actions=(if(state.notificationKey!=null)state.actions else if(BuildConfig.NEXORA_DEV && state.packageName==service.packageName)callActions else emptyList()).filter{it.reply==null}
         return if(ringing()) actions.sortedBy{actionRole(it.title)}.let { sorted ->
             val known=sorted.filter{actionRole(it.title)!=0}
             (if(known.isNotEmpty())known else sorted).take(2)
@@ -993,7 +994,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val start=left+index*(bw+gap)
                     x>=start && x<=start+bw
                 }
-                i?.let { index -> runCatching { actions[index].intent.send() } }
+                i?.let { index ->
+                    val state=OnCallBus.state.value ?: return@let
+                    if(state.notificationKey!=null)CutoutNotificationListenerService.sendCallAction(state,actions[index].intent)
+                    else if(BuildConfig.NEXORA_DEV && state.packageName==service.packageName)runCatching{actions[index].intent.send()}
+                }
             }
         } else if(c.kind=="message" && messageActions(c).isNotEmpty() && y in ((panel?.topHeight ?: 0f)+dp(57f))..((panel?.topHeight ?: 0f)+dp(89f))) {
             val w=panel?.visualWidth ?: return
@@ -1156,6 +1161,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private var downDetail=""
         private var downMusicTransport:MediaTransport?=null
         private var downMusicId:String?=null
+        private var downCall:OnCall?=null
         private var downExpanded=false
         private var touchActive=false
         private var notchRoute=false
@@ -1858,6 +1864,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         /** Do not activate controls when the message changed while a finger was down. */
         private fun sameTouchCard():Boolean {
             if(!NexoraPolicy.sameTouchCard(downCard,card.identity(),downRevision,card.postTimeMs,downTitle,card.title,downDetail,card.detail,card.kind=="message" || card.kind=="progress" || card.kind=="music"))return false
+            if(card.kind=="call")return downCall!=null && downCall==OnCallBus.state.value && downCall?.callerLabel==card.title && downCall?.packageName==card.packageName
             if(card.kind!="music" || card.demoId!=null)return true
             val media=NowPlayingBus.state.value ?: return false
             return MusicInteraction.sameSession(downMusicTransport,media.transport,downMusicId,media.mediaId) && media.packageName==card.packageName && (media.title ?: "Now playing")==card.title && media.artist.orEmpty()==card.detail
@@ -1901,6 +1908,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     downCard=card.identity();downRevision=card.postTimeMs;downTitle=card.title;downDetail=card.detail;downExpanded=open;maxTravel=0f
                     val downMedia=NowPlayingBus.state.value.takeIf{card.kind=="music" && card.demoId==null}
                     downMusicTransport=downMedia?.transport;downMusicId=downMedia?.mediaId
+                    downCall=OnCallBus.state.value.takeIf{card.kind=="call"}
                     inboxScroller.forceFinished(true);inboxVelocity?.recycle();inboxVelocity=null
                     inboxDrag=false;inboxSwipe=0f;inboxDownRevision=null;inboxStartScroll=inboxScroll
                     inboxListTouch=card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f)

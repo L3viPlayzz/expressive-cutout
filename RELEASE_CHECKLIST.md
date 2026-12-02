@@ -140,3 +140,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 142 (service lifecycle)
 - Retain references before startup so a partially initialized service can be cleaned up; teardown attempts all monitors independently. Stopped overlays ignore late render/broadcast callbacks.
+
+## Stability round — build 143 (call actions)
+- Keep real call action lists in the live state, refresh on every notification update, and re-resolve the exact notification revision before dispatching a call action. Reject changed call state during a gesture and preserve isolated DEV simulation.

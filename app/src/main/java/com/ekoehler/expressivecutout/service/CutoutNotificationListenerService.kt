@@ -794,6 +794,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
                 startTimeMs = call.startTimeMs,
                 ongoing = call.ongoing,
                 packageName = sbn.packageName,
+                notificationKey=sbn.key,postTimeMs=sbn.postTime,actions=call.actions,contentIntent=sbn.notification.contentIntent,
             ),
         )
 
@@ -1056,6 +1057,17 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         internal fun replyStillValid(ticket:ReplyTicket):Boolean=replyTicket(ticket.key,ticket.pkg,ticket.postTime)?.let{current->
             current.action==ticket.action && current.resultKey==ticket.resultKey && QuickReplyPolicy.sameRevision(ticket.postTime,current.postTime,ticket.title,current.title,ticket.body,current.body)
         }==true
+        /** Call actions are valid only for the current live call and current notification revision. */
+        internal fun sendCallAction(call:OnCall,expected:android.app.PendingIntent):Boolean{
+            val listener=instance ?: return false
+            return runCatching{
+                val key=call.notificationKey ?: return@runCatching false
+                if(OnCallBus.state.value!=call || listener.currentCallKey!=key || listener.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked!=false)return@runCatching false
+                val item=listener.getActiveNotifications(arrayOf(key))?.firstOrNull{it.key==key && it.packageName==call.packageName && it.postTime==call.postTimeMs && CallNotificationParser.isCall(it)} ?: return@runCatching false
+                val action=item.notification.actions.orEmpty().firstOrNull{it.actionIntent==expected && it.remoteInputs.isNullOrEmpty() && it.dataOnlyRemoteInputs.isNullOrEmpty() && (android.os.Build.VERSION.SDK_INT<31 || !it.isAuthenticationRequired)} ?: return@runCatching false
+                action.actionIntent.send();true
+            }.getOrDefault(false)
+        }
         /** Re-resolve ordinary notification actions at tap time instead of firing stale intents. */
         internal fun sendNotificationAction(key:String,pkg:String,postTime:Long,expected:android.app.PendingIntent):Boolean{
             val listener=instance ?: return false

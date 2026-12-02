@@ -39,5 +39,9 @@ data class OnCall(
     val startTimeMs: Long?,
     val ongoing: Boolean,
     val packageName: String? = null,
+    val notificationKey:String?=null,
+    val postTimeMs:Long=0L,
+    val actions:List<CutoutSignal.Notification.Action> = emptyList(),
+    val contentIntent:android.app.PendingIntent?=null,
 )
 
