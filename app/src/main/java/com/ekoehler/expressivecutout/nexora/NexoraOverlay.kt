@@ -364,7 +364,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
     }
     private data class Card(val kind: String, val title: String, val detail: String = "", val accent: Int = BLUE,
-        val intent: PendingIntent? = null, val key: String? = null, val progress: Float? = null, val appIcon: android.graphics.drawable.Drawable? = null, val actions: List<CutoutSignal.Notification.Action> = emptyList(), val settingsAction:String?=null, val packageName:String?=null, val eventType:String?=null, val chargeRate:ChargeRate=ChargeRate.UNKNOWN, val badge:String?=null,val demoId:Long?=null,val appName:String?=null,val postTimeMs:Long=0L)
+        val intent: PendingIntent? = null, val key: String? = null, val progress: Float? = null, val appIcon: android.graphics.drawable.Drawable? = null, val actions: List<CutoutSignal.Notification.Action> = emptyList(), val settingsAction:String?=null, val packageName:String?=null, val eventType:String?=null, val chargeRate:ChargeRate=ChargeRate.UNKNOWN, val badge:String?=null,val demoId:Long?=null,val appName:String?=null,val postTimeMs:Long=0L,val silent:Boolean=false)
     companion object {
         private val BLUE = Color.rgb(99, 202, 255)
         private val VIOLET = Color.rgb(181, 151, 255)
@@ -546,7 +546,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         val showText=enabled("message_text")
         show(Card(if(live)"progress" else "message",if(showText)signal.title?.takeIf{it.isNotBlank()} ?: signal.appName ?: "Notification" else signal.appName ?: "Notification",
             if(showText)signal.text ?: signal.appName.orEmpty() else signal.appName.orEmpty(),appAccent(signal.packageName),signal.contentIntent,key,
-            p?.takeIf{it.max>0}?.let{it.current.toFloat()/it.max},appIcon(signal.packageName),if(showText)signal.actions.sortedByDescending{it.reply!=null}.take(8) else emptyList(),packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
+            p?.takeIf{it.max>0}?.let{it.current.toFloat()/it.max},appIcon(signal.packageName),if(showText)signal.actions.sortedByDescending{it.reply!=null}.take(8) else emptyList(),packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs,silent=signal.isSilent))
     }
     private fun openLive(kind: String) {
         if(!enabled("enabled") || !displayAwake() || (keyguard.isKeyguardLocked && kind!="call"))return
@@ -591,6 +591,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         browsing=false
         expanded=true
     }
+    /** Recheck preferences at display time, not only when a post first enters the queue. */
+    private fun notificationCardAllowed(card:Card):Boolean = NexoraPolicy.notificationCardAllowed(card.kind,enabled("notifications"),enabled("silent_notifications"),enabled("live_progress"),card.silent,card.packageName in mutedApps)
     private fun cards(): List<Card> {
         val result = mutableListOf<Card>()
         val locked = keyguard.isKeyguardLocked
@@ -606,11 +608,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
             else if(flash!=null)flashUntil=NexoraPolicy.compactDeadline(now,flashUntil,compactMs())
         }
         if(now>=flashUntil || flash?.packageName?.let{it in mutedApps}==true) flash=null
-        if(flash?.kind in listOf("message","progress") && !enabled("notifications"))flash=null
+        if(flash?.let{!notificationCardAllowed(it)}==true){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null}
         if(focused()){flash=null;pending.clear();inboxOpen=false;browsing=false}
         if(flash==null && !inboxOpen && !ringing() && autoFocus==null && autoCollapseAt>0L && current?.kind in setOf("message","progress","energy","unlock","connect","system")){autoCollapseAt=0L;expanded=false}
-        pending.removeAll{(_,card)->card.packageName?.let{it in mutedApps}==true || (card.kind in listOf("message","progress") && !enabled("notifications"))}
-        if(flash?.kind=="progress" && !enabled("live_progress"))flash=null
+        pending.removeAll{(_,card)->!notificationCardAllowed(card) || card.key?.let{dismissedInbox[it]==card.postTimeMs}==true}
         if(flash?.let{card->card.key?.let{dismissedInbox[it]==card.postTimeMs}}==true){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}
         while(pending.isNotEmpty() && now-pending.peekFirst()!!.first>30000L)pending.removeFirst()
         if(!locked && !ringing() && !browsing && !inboxOpen && flash==null && pending.isNotEmpty()) activate(pending.removeFirst().second,now)
@@ -630,8 +631,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
             return listOf(Card("inbox","Notifications","",VIOLET))
         }
         if(inboxOpen){inboxOpen=false;expanded=false}
-        if(!focused() && enabled("notifications") && enabled("live_progress")) NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (enabled("silent_notifications") || !it.silent) && (it.progress!=null || it.progressIndeterminate) && it.key!=flash?.key}.take(5).forEach{
-            result.add(Card("progress",if(enabled("message_text"))it.title.ifBlank{it.appName}else it.appName,it.appName,appAccent(it.packageName),key=it.key,progress=it.progress,appIcon=appIcon(it.packageName),packageName=it.packageName,appName=it.appName,postTimeMs=it.postTimeMs))
+        if(!focused() && enabled("notifications") && enabled("live_progress")) NotificationInboxBus.items.value.filter{it.packageName !in mutedApps && (enabled("silent_notifications") || !it.silent) && (it.progress!=null || it.progressIndeterminate) && it.key!=flash?.key && dismissedInbox[it.key]!=it.postTimeMs}.take(5).forEach{
+            result.add(Card("progress",if(enabled("message_text"))it.title.ifBlank{it.appName}else it.appName,it.appName,appAccent(it.packageName),key=it.key,progress=it.progress,appIcon=appIcon(it.packageName),packageName=it.packageName,appName=it.appName,postTimeMs=it.postTimeMs,silent=it.silent))
         }
         if(!focused() && enabled("charge_live",false) && enabled("events") && enabled("event_energy") && plugged && batteryLevel>=0 && flash?.kind!="energy") result.add(chargingCard(Card("energy","Charging","$batteryLevel%",GREEN,progress=batteryLevel/100f,eventType="CHARGING_STARTED",badge="$batteryLevel%")))
         if (!focused() && prefs.getBoolean("music", true)) NowPlayingBus.state.value?.takeIf { it.packageName !in mutedApps && !hidePlayer(it.packageName) && (it.isPlaying || (expanded && current?.kind == "music")) }?.let {
@@ -640,7 +641,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         OnCallBus.state.value?.takeIf{!it.ongoing || (!hideCall(it.packageName) && !systemCallOnly(it.packageName))}?.let { result.add(Card("call", it.callerLabel, if (it.ongoing) "On call" else "Incoming call", GREEN, callIntent)) }
         if(!focused() && enabled("timers"))RunningTimerBus.state.value?.let { result.add(Card("timer", it.label ?: "Timer", "", BLUE, timerIntent)) }
         if (browsing && !focused() && enabled("inbox") && enabled("notifications")) eligibleInbox().forEach {
-            if (it.packageName !in mutedApps && it.key != flash?.key && result.none{card->card.key==it.key} && (enabled("silent_notifications") || !it.silent)) result.add(Card("message", if(enabled("message_text"))it.title else it.appName, it.appName, appAccent(it.packageName), key = it.key, appIcon=appIcon(it.packageName),packageName=it.packageName,appName=it.appName,postTimeMs=it.postTimeMs))
+            if (it.packageName !in mutedApps && it.key != flash?.key && result.none{card->card.key==it.key} && (enabled("silent_notifications") || !it.silent)) result.add(Card("message", if(enabled("message_text"))it.title else it.appName, it.appName, appAccent(it.packageName), key = it.key, appIcon=appIcon(it.packageName),packageName=it.packageName,appName=it.appName,postTimeMs=it.postTimeMs,silent=it.silent))
         }
         if(browsing && result.none{it.kind=="message" || it.kind=="progress"})browsing=false
         return result
@@ -944,8 +945,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private fun tap(x: Float, y: Float) {
         if(keyguard.isKeyguardLocked || !displayAwake() || !enabled("enabled"))return
         val c = current ?: return
-        if(c.kind in setOf("message","progress","inbox") && (focused() || !enabled("notifications") || c.packageName in mutedApps))return
-        if(c.kind!="energy"){autoCollapseAt=0L; autoFocus=null}
+        if(c.kind in setOf("message","progress","inbox") && (focused() || !enabled("notifications") || !notificationCardAllowed(c)))return
+        if(c.kind !in setOf("energy","message","progress","inbox")){autoCollapseAt=0L; autoFocus=null}
         if(c.kind=="inbox"){
             val top=panel?.topHeight ?: return
             if(y<top){closeInbox();return}
@@ -966,7 +967,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         if(signatureOnly(c)){flash=null;flashUntil=0L;expanded=false;selectedId=null;render();return}
         if (!expanded) { expanded = true;if(flash!=null){autoCollapseAt=SystemClock.uptimeMillis()+expandedMs();flashUntil=autoCollapseAt+compactMs()};render();return }
-        if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(c.kind=="message"){flash=null;flashUntil=0L;browsing=false;selectedId=null}else if(flash!=null){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
+        if (y < (panel?.topHeight ?: 0f)) { if(!ringing()){expanded = false;if(c.kind=="message"){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;browsing=false;selectedId=null}else if(flash!=null){autoCollapseAt=0L;flashUntil=SystemClock.uptimeMillis()+compactMs()};render()}; return }
         if (keyguard.isKeyguardLocked) return
         if (c.kind == "music" && y > (panel?.topHeight ?: 0f) + dp(89f)) {
             if(c.demoId!=null)return
@@ -997,7 +998,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(action.reply!=null){val key=c.key ?: return;val pkg=c.packageName ?: return;openReply(key,pkg,c.postTimeMs)}
             else if(c.key!=null && c.packageName!=null && !CutoutNotificationListenerService.sendNotificationAction(c.key,c.packageName,c.postTimeMs,action.intent))android.widget.Toast.makeText(service,"Action unavailable",android.widget.Toast.LENGTH_SHORT).show()
         } else if (c.key != null && c.kind in setOf("message","progress")) {
-            if(CutoutNotificationListenerService.openFromInbox(c.key,service,c.packageName)){flash=null;flashUntil=0L;expanded=false;selectedId=null;render()}
+            if(CutoutNotificationListenerService.openFromInbox(c.key,service,c.packageName)){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null;render()}
             else android.widget.Toast.makeText(service,"Unable to open notification",android.widget.Toast.LENGTH_SHORT).show()
         } else if (c.intent != null) runCatching { c.intent.send() }
         else if(c.settingsAction!=null)runCatching{service.startActivity(android.content.Intent(c.settingsAction).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))}

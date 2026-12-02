@@ -98,3 +98,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 ## Notification delivery regression
 - With only one edition's accessibility overlay active, grant notification access to that edition; test real messages and DEV local Android test notifications. Verify fresh inbox additions recover missing events once, without replaying old snapshots at bind, without duplicate pops, and with actual supported actions.
 - Verify priority-mode allowed notifications, silent notifications, Focus, lock screen and DND suppression; test notification bursts and ensure a displayed message has its full dwell before another queued event.
+
+## Stability round — build 131
+- Verify failed or empty notification-action taps do not cancel the 3-second deadline; successful opens and explicit collapse reset it.
+- Toggle silent notifications, progress and excluded apps while cards wait; check that newly disallowed cards do not appear. Dismissed progress stays hidden for that revision.
+- No new features; both product flavors use the same renderer. Device verification and CI required.

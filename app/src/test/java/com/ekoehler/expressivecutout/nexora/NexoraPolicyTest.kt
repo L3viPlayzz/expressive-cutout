@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun queuedNotificationsRespectCurrentSettings(){
+        assertTrue(NexoraPolicy.notificationCardAllowed("message",true,true,true,true,false))
+        assertFalse(NexoraPolicy.notificationCardAllowed("message",true,false,true,true,false))
+        assertFalse(NexoraPolicy.notificationCardAllowed("message",false,true,true,false,false))
+        assertFalse(NexoraPolicy.notificationCardAllowed("progress",true,true,false,false,false))
+        assertFalse(NexoraPolicy.notificationCardAllowed("message",true,true,true,false,true))
+        assertTrue(NexoraPolicy.notificationCardAllowed("energy",false,false,false,false,false))
+    }
     @Test fun inboxRecoveryOnlyReplaysFreshUndeliveredPosts(){
         assertTrue(NexoraPolicy.recoverNotification(null,null,1000L,1200L))
         assertTrue(NexoraPolicy.recoverNotification(900L,900L,1000L,1200L))

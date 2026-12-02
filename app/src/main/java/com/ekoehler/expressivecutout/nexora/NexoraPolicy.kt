@@ -3,6 +3,9 @@ package com.ekoehler.expressivecutout.nexora
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
     const val NOTIFICATION_DWELL_MS=3000L
+    /** Pending and visible cards must follow the current notification settings. */
+    fun notificationCardAllowed(kind:String,notifications:Boolean,silentEnabled:Boolean,progressEnabled:Boolean,silent:Boolean,muted:Boolean):Boolean =
+        !muted && (kind !in setOf("message","progress") || (notifications && (silentEnabled || !silent) && (kind!="progress" || progressEnabled)))
     /** Only a changed, recent inbox revision missing from direct delivery is eligible for recovery. */
     fun recoverNotification(previous:Long?,received:Long?,posted:Long,now:Long):Boolean =
         posted>0L && now>=posted && now-posted<=8000L && previous!=posted && received!=posted
