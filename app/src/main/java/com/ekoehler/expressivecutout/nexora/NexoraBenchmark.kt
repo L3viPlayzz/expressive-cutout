@@ -28,8 +28,10 @@ internal object NexoraBenchmark {
         expectedKind=when(request){"demo_slow","demo_charge","demo_fast","demo_super"->"energy";"demo_wifi","demo_bluetooth"->"connect";"demo_face","demo_fingerprint"->"unlock";"demo_lock"->"lock";else->"message"}
         expectedRate=when(request){"demo_slow"->"SLOW";"demo_charge"->"NORMAL";"demo_fast"->"FAST";"demo_super"->"SUPERFAST";else->""}
     }
-    fun accept(id:Long?){if(running && !stepAccepted && id!=null){accepted++;stepAccepted=true;acceptedId=id}}
-    fun draw(id:Long?,kind:String,rate:String,now:Long){if(running && stepAccepted && !stepShown && id!=null && id==acceptedId && kind==expectedKind && (expectedRate.isEmpty() || rate==expectedRate)){shown++;stepShown=true;latencySum+=(now-sentAt).coerceAtLeast(0L)}}
+    /** Late acceptance of a different queued preview must not score the current step. */
+    fun matchesStep(kind:String,rate:String,expectedKind:String,expectedRate:String):Boolean=kind==expectedKind && (expectedRate.isEmpty() || rate==expectedRate)
+    fun accept(id:Long?,kind:String,rate:String){if(running && !stepAccepted && id!=null && matchesStep(kind,rate,expectedKind,expectedRate)){accepted++;stepAccepted=true;acceptedId=id}}
+    fun draw(id:Long?,kind:String,rate:String,now:Long){if(running && stepAccepted && !stepShown && id!=null && id==acceptedId && matchesStep(kind,rate,expectedKind,expectedRate)){shown++;stepShown=true;latencySum+=(now-sentAt).coerceAtLeast(0L)}}
     fun motionStart(){if(running)motionStarts++}
     fun motionEnd(){if(running)motionEnds++}
     fun memory(pss:Int){if(running)maxPss=maxOf(maxPss,pss)}

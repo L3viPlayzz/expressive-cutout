@@ -584,7 +584,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         render()
     }
     private fun activate(card:Card, now:Long) {
-        if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept(card.demoId)
+        if(BuildConfig.NEXORA_DEV && card.demoId!=null)NexoraBenchmark.accept(card.demoId,card.kind,card.chargeRate.name)
         inboxOpen=false;flash=card
         val transientSignature=signatureOnly(card)
         autoCollapseAt=now+if(card.kind=="message")NexoraPolicy.NOTIFICATION_DWELL_MS else if(card.kind=="energy" && (card.eventType=="CHARGING_STARTED" || card.demoId!=null))expandedMs()+325L else if(card.kind=="unlock")2400L else if(card.kind=="connect" || card.kind=="system")maxOf(2600L,expandedMs()) else expandedMs()

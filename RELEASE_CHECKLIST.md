@@ -155,3 +155,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 147 (DEV notification tests)
 - Actual Android pipeline tests no longer inject synthetic notifications when the listener is disconnected. Require connected services, enabled Island, and posting permission/channel; animation-only demos remain separate. Verify both real messages and test posts.
+
+## Stability round — build 148 (DEV benchmark)
+- Do not score a delayed preview against a different expected benchmark step; reject invalid cadence targets and disabled system animations. Benchmark remains synthetic, not a real-world app reliability percentage.

@@ -27,7 +27,7 @@ internal object NexoraDiagnostics {
     fun frame(now:Long,hz:Float,continuous:Boolean=true) {
         if(!enabled)return
         draws++
-        if(last!=0L && continuous){
+        if(last!=0L && continuous && hz.isFinite() && hz>0f){
             val ms=(now-last)/1_000_000.0
             // Do not count deliberate idle gaps as missed frames.
             if(ms<=250.0 && ms>0){

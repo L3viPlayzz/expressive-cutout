@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun benchmarkRejectsWrongQueuedPreview(){
+        assertTrue(NexoraBenchmark.matchesStep("energy","FAST","energy","FAST"))
+        assertFalse(NexoraBenchmark.matchesStep("energy","SLOW","energy","FAST"))
+        assertFalse(NexoraBenchmark.matchesStep("message","","energy",""))
+        assertTrue(NexoraBenchmark.matchesStep("message","UNKNOWN","message",""))
+    }
     @Test fun obsoleteRemovalDoesNotClearReplacement(){
         assertFalse(NexoraPolicy.removalMatches(200L,100L))
         assertTrue(NexoraPolicy.removalMatches(200L,200L))

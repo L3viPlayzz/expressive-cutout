@@ -88,7 +88,7 @@ class NexoraActivity : ComponentActivity() {
     private fun runBenchmark(){
         if(!isDev || NexoraBenchmark.running)return
         if(OnCallBus.state.value!=null){Toast.makeText(this,tr("End the call before benchmarking"),Toast.LENGTH_SHORT).show();return}
-        if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false) || prefs.getBoolean("focus_mode",false) || prefs.getBoolean("reduce_motion",false)){Toast.makeText(this,tr("Enable Island, disable Focus and Reduced motion first"),Toast.LENGTH_LONG).show();return}
+        if(!CutoutAccessibilityService.bound.value || !prefs.getBoolean("enabled",false) || prefs.getBoolean("focus_mode",false) || prefs.getBoolean("reduce_motion",false) || !android.animation.ValueAnimator.areAnimatorsEnabled()){Toast.makeText(this,tr("Enable Island, disable Focus and Reduced motion first"),Toast.LENGTH_LONG).show();return}
         sequenceJob?.cancel();benchmarkResult=null;NexoraDiagnostics.reset(true);NexoraBenchmark.start(pssMiB());drawPage()
         benchmarkJob=mainScope.launch{
             try {
