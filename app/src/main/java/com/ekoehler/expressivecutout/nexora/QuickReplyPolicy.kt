@@ -4,6 +4,8 @@ package com.ekoehler.expressivecutout.nexora
 internal object QuickReplyPolicy {
     const val MAX_CHARS=2000
     const val OFFER_MS=10000L
+    /** Once any event is obscured, refuse the remaining events until a fresh DOWN. */
+    fun blockTouch(blocked:Boolean,down:Boolean,obscured:Boolean):Boolean=obscured || (!down && blocked)
     fun validText(text:String):Boolean=text.isNotBlank() && text.length<=MAX_CHARS
     fun sameRevision(expected:Long,current:Long,expectedTitle:String?,currentTitle:String?,expectedBody:String?,currentBody:String?):Boolean=
         expected==current && expectedTitle==currentTitle && expectedBody==currentBody

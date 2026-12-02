@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class QuickReplyPolicyTest {
+    @Test fun obscuredGestureRemainsBlockedUntilNewDown(){
+        assertTrue(QuickReplyPolicy.blockTouch(false,true,true))
+        assertTrue(QuickReplyPolicy.blockTouch(false,false,true))
+        assertTrue(QuickReplyPolicy.blockTouch(true,false,false))
+        assertFalse(QuickReplyPolicy.blockTouch(true,true,false))
+    }
     @Test fun textMustBeExplicitAndBounded(){
         assertFalse(QuickReplyPolicy.validText("  \n"))
         assertTrue(QuickReplyPolicy.validText("Hallo 👋"))

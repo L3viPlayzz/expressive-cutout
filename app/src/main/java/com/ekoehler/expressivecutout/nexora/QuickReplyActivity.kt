@@ -115,9 +115,18 @@ class QuickReplyActivity:ComponentActivity(){
         val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
         actions.addView(cancel);actions.addView(send);root.addView(actions)
         editor.doAfterTextChanged{send.isEnabled=!sending && QuickReplyPolicy.validText(it?.toString().orEmpty())}
-        send.setOnTouchListener{_,event->
-            // Reject partial obscuration as well as direct overlay touches on Android 10+.
-            (event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
+        var blockedTouch=false
+        send.setOnTouchListener{view,event->
+            val down=event.actionMasked==android.view.MotionEvent.ACTION_DOWN
+            val obscured=(event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
+            blockedTouch=QuickReplyPolicy.blockTouch(blockedTouch,down,obscured)
+            if(blockedTouch){
+                // Cancel the entire gesture, not only the obscured event. A later clean UP must not send.
+                val cancelEvent=android.view.MotionEvent.obtain(event)
+                cancelEvent.action=android.view.MotionEvent.ACTION_CANCEL
+                try{view.onTouchEvent(cancelEvent)}finally{cancelEvent.recycle()}
+            }
+            blockedTouch
         }
         send.setOnClickListener{
             val value=editor.text?.toString().orEmpty()
@@ -125,7 +134,7 @@ class QuickReplyActivity:ComponentActivity(){
             sending=true;send.isEnabled=false
             lifecycleScope.launch{
                 val muted=runCatching{AppPreferences(applicationContext).disabledPackages.first()}.getOrNull()
-                if(isFinishing || isDestroyed)return@launch
+                if(isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))return@launch
                 if(muted==null || chosen.pkg in muted || !QuickReply.allowed(this@QuickReplyActivity)){
                     Toast.makeText(this@QuickReplyActivity,tr("Reply unavailable"),Toast.LENGTH_SHORT).show();finish();return@launch
                 }
