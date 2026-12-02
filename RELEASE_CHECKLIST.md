@@ -149,3 +149,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 145 (battery readings)
 - Unknown battery level stays unknown rather than reporting 100% or 0%; validate raw readings without overflow. AC plug type no longer claims fast charging before current measurements.
+
+## Stability round — build 146 (artwork)
+- Keep externally supplied media artwork on content/resource URIs, retain bounded decoding and do not log raw icon or URI details. Use the existing album-art size limit for local media artwork rather than the smaller badge limit.

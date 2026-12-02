@@ -316,13 +316,13 @@ class MediaPlaybackMonitor(private val context: Context) {
             ?: getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         )?.toArtImageBitmap()
-        ?: trackArtUri()?.loadImageBitmapOrNull(context)
-        ?: albumArtUri()?.loadImageBitmapOrNull(context)
+        ?: trackArtUri()?.loadImageBitmapOrNull(context,mediaArt=true)
+        ?: albumArtUri()?.loadImageBitmapOrNull(context,mediaArt=true)
 
     private fun MediaMetadata.albumBackgroundArt(): ImageBitmap? = (
         getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
         )?.toArtImageBitmap()
-        ?: albumArtUri()?.loadImageBitmapOrNull(context)
+        ?: albumArtUri()?.loadImageBitmapOrNull(context,mediaArt=true)
 
     private fun MediaMetadata.trackArtUri(): Uri? = listOf(
         MediaMetadata.METADATA_KEY_ART_URI,

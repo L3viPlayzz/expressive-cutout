@@ -49,24 +49,23 @@ fun Drawable.toImageBitmap(): ImageBitmap {
  */
 fun Icon.loadImageBitmapOrNull(context: Context): ImageBitmap? = runCatching {
     loadDrawable(context)?.toImageBitmap()
-}.onFailure { Log.w(TAG, "Unable to load notification icon $this", it) }.getOrNull()
+}.onFailure { Log.w(TAG, "Unable to load notification icon") }.getOrNull()
 
 /**
  * Loads a user-picked image URI into a down-sampled [ImageBitmap], or null if it can no
  * longer be read (revoked permission, deleted file). Callers fall back to the default.
  */
-fun Uri.loadImageBitmapOrNull(context: Context): ImageBitmap? = runCatching {
-    if(scheme !in setOf("content","file","android.resource"))return@runCatching null
+fun Uri.loadImageBitmapOrNull(context: Context, mediaArt:Boolean=false): ImageBitmap? = runCatching {
+    if(scheme !in setOf("content","file","android.resource") || (mediaArt && scheme=="file"))return@runCatching null
+    val maxPx=if(mediaArt)MAX_ART_PX else MAX_ICON_PX
     val options=android.graphics.BitmapFactory.Options().apply{inJustDecodeBounds=true}
     context.contentResolver.openInputStream(this)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)}
     if(options.outWidth<=0 || options.outHeight<=0)return@runCatching null
     var sample=1
-    while(maxOf(options.outWidth,options.outHeight)/sample>MAX_ART_PX*2 && sample<(1 shl 20))sample*=2
+    while(maxOf(options.outWidth,options.outHeight)/sample>maxPx*2 && sample<(1 shl 20))sample*=2
     options.inSampleSize=sample;options.inJustDecodeBounds=false
-    context.contentResolver.openInputStream(this)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)?.scaledToIcon()?.asImageBitmap()}
-}.onFailure { Log.w(TAG, "Unable to load custom icon $this", it) }.getOrNull()
-
-private fun Bitmap.scaledToIcon(): Bitmap = scaledToMax(MAX_ICON_PX)
+    context.contentResolver.openInputStream(this)?.use{android.graphics.BitmapFactory.decodeStream(it,null,options)?.scaledToMax(maxPx)?.asImageBitmap()}
+}.onFailure { Log.w(TAG, "Unable to load local image") }.getOrNull()
 
 /** Down-samples a media album-art [Bitmap] to a display-friendly [ImageBitmap]. */
 fun Bitmap.toArtImageBitmap(): ImageBitmap = scaledToMax(MAX_ART_PX).asImageBitmap()
