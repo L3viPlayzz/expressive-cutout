@@ -137,3 +137,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 141 (notification revisions)
 - Ignore late removal callbacks for replaced notifications and isolate malformed rows when recounting; one app's notification cannot stop the remaining inbox from updating.
+
+## Stability round — build 142 (service lifecycle)
+- Retain references before startup so a partially initialized service can be cleaned up; teardown attempts all monitors independently. Stopped overlays ignore late render/broadcast callbacks.

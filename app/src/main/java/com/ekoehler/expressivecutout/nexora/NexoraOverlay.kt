@@ -34,6 +34,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val keyguard = requireNotNull(service.getSystemService(KeyguardManager::class.java))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val handler = Handler(Looper.getMainLooper())
+    /** Ignore framework callbacks already queued after this overlay has been stopped. */
+    private var stopped=false
     private val prefs = service.getSharedPreferences("nexora", Context.MODE_PRIVATE)
     private var language=NexoraLanguage.current(service)
     private fun tr(value:String)=NexoraLanguage.text(service,value,language)
@@ -309,7 +311,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private val refresh = Runnable { render() }
     private val queuedRender=Runnable{render()}
     private var renderQueued=false
-    private fun scheduleRender(){if(!renderQueued){renderQueued=true;handler.post(queuedRender)}}
+    private fun scheduleRender(){if(!stopped && !renderQueued){renderQueued=true;handler.post(queuedRender)}}
     private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if(key=="performance_override")syncPerformance(true);reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled();NexoraCalibration.integrationEnabled.value=enabled("enabled");scheduleRender() }
     private val displayManager = service.getSystemService(android.hardware.display.DisplayManager::class.java)
     private var displayListenerRegistered = false
@@ -346,6 +348,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
     private val screenReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: android.content.Intent?) {
+            if(stopped)return
             if (intent?.action == android.content.Intent.ACTION_SCREEN_OFF) {
                 handler.removeCallbacks(refresh)
                 displayVisible=false
@@ -739,6 +742,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
 
     private fun render() {
+        if(stopped)return
         language=NexoraLanguage.current(service)
         reducedMotion=prefs.getBoolean("reduce_motion",false) || !ValueAnimator.areAnimatorsEnabled()
         handler.removeCallbacks(refresh)
@@ -888,6 +892,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
     }
     fun onOrientationChanged(orientation: Int) { density=service.resources.displayMetrics.density;updateDisplayHz();iconCache.evictAll();accentCache.evictAll();cancelNotchGesture();removeNotch();remove();render() }
     fun stop() {
+        if(stopped)return
+        stopped=true
         handler.removeCallbacksAndMessages(null)
         NexoraCalibration.integrationEnabled.value=false
         prefs.unregisterOnSharedPreferenceChangeListener(prefListener)

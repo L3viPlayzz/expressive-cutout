@@ -36,11 +36,19 @@ class CutoutAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         teardown()
-        overlay = NexoraOverlay(this).also { it.start() }
-        systemEvents = SystemEventMonitor(this).also { it.start() }
-        mediaPlayback = MediaPlaybackMonitor(this).also { it.start() }
-        instance = this
-        _bound.value = true
+        try {
+            overlay = NexoraOverlay(this)
+            overlay?.start()
+            systemEvents = SystemEventMonitor(this)
+            systemEvents?.start()
+            mediaPlayback = MediaPlaybackMonitor(this)
+            mediaPlayback?.start()
+            instance = this
+            _bound.value = true
+        } catch(error:Exception){
+            android.util.Log.e("NexoraAccessibility","Island startup failed",error)
+            teardown()
+        }
     }
 
     /** Notes which app is in front. Nothing here reads content from any other app. */
@@ -94,11 +102,11 @@ class CutoutAccessibilityService : AccessibilityService() {
     private fun teardown() {
         _bound.value = false
         instance = null
-        mediaPlayback?.stop()
+        runCatching{mediaPlayback?.stop()}
         mediaPlayback = null
-        systemEvents?.stop()
+        runCatching{systemEvents?.stop()}
         systemEvents = null
-        overlay?.stop()
+        runCatching{overlay?.stop()}
         overlay = null
         ForegroundAppBus.update(null)
     }
