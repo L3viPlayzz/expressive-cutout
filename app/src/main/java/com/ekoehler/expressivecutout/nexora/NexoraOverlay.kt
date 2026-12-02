@@ -459,6 +459,10 @@ class NexoraOverlay(private val service: AccessibilityService) {
         scope.launch { NexoraCalibration.requests.collect { request ->
             if(request.startsWith("demo_") && !BuildConfig.NEXORA_DEV)return@collect
             if(!ringing() && !keyguard.isKeyguardLocked && enabled("enabled")) {
+                if(request=="fusion_sent" || request=="fusion_received"){
+                    if(!focused() && enabled("events") && enabled("event_connect"))show(Card("connect",if(request=="fusion_received")"Contact received" else "Contact offered","NEXORA Fusion",VIOLET,eventType="FUSION_CONTACT",badge="NFC"))
+                    return@collect
+                }
                 if(request=="demo_clear"){pending.removeAll{it.second.demoId!=null};if(flash?.demoId==null)return@collect;inboxOpen=false;flash=null;pending.removeAll{it.second.demoId!=null};autoCollapseAt=0L;flashUntil=0L;expanded=false;autoFocus=null;render();return@collect}
                 if(request=="demo_wifi" || request=="demo_bluetooth"){
                     val wifi=request=="demo_wifi"
@@ -1476,6 +1480,18 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 card.kind=="timer" -> {
                     canvas.drawArc(-10f,-10f,10f,10f,-90f,360f*t,false,paint)
                     effectPath.reset();effectPath.moveTo(0f,-6f);effectPath.lineTo(0f,0f);effectPath.lineTo(5f,3f);trace(canvas,effectPath,NexoraPolicy.phase(age,.22f,.8f))
+                }
+                kind=="FUSION_CONTACT" -> {
+                    val merge=NexoraPolicy.phase(age,.04f,.78f)
+                    val fade=1f-NexoraPolicy.phase(age,.65f,1.28f)
+                    val offset=10f-5f*merge
+                    for(side in -1..1 step 2){
+                        color(if(side<0)BLUE else VIOLET);paint.style=Paint.Style.STROKE;paint.strokeWidth=1.8f
+                        canvas.drawRoundRect(side*offset-4f,-8f,side*offset+4f,8f,2.4f,2.4f,paint)
+                        if(!reducedMotion && fade>0f){color(if(side<0)BLUE else VIOLET,(100*fade).toInt());paint.style=Paint.Style.STROKE;paint.strokeWidth=1f;canvas.drawCircle(side*offset,0f,9f+6f*merge,paint)}
+                    }
+                    color(GREEN);paint.style=Paint.Style.STROKE;paint.strokeWidth=2f
+                    effectPath.reset();effectPath.moveTo(-4f,1f);effectPath.lineTo(-1f,4f);effectPath.lineTo(5f,-4f);trace(canvas,effectPath,NexoraPolicy.phase(age,.65f,1.25f))
                 }
                 kind.contains("BLUETOOTH") -> {
                     val u=NexoraPolicy.phase(age,0f,1.10f)

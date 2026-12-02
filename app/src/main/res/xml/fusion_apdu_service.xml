@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/fusion_nfc_description"
+    android:requireDeviceUnlock="true"
+    android:requireDeviceScreenOn="true">
+    <aid-group android:description="@string/fusion_nfc_description" android:category="other">
+        <aid-filter android:name="F04E45584F524101" />
+    </aid-group>
+</host-apdu-service>

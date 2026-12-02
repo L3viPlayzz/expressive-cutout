@@ -401,6 +401,7 @@ class NexoraActivity : ComponentActivity() {
                 button("Appearance","Size, position and live preview"){go("appearance")}
                 button("Motion","Animation accessibility and haptics"){go("motion")}
                 button("Live activities","Music, timers, charging and connections"){go("activities")}
+                button("NEXORA Fusion","Experimental NFC contact exchange"){startActivity(android.content.Intent(this@NexoraActivity,FusionActivity::class.java))}
                 button("Notifications","Privacy, queue and inbox"){go("notifications")}
                 button("Notification Inbox","Single tap on the camera"){go("notch")}
                 button("Gestures","Island touch preferences"){go("gestures")}

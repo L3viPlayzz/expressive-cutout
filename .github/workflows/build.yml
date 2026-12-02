@@ -1,7 +1,7 @@
 name: Build NEXORA editions
 on:
   push:
-    branches: [nexora-momentum]
+    branches: [nexora-momentum, nexora-fusion]
   pull_request:
     branches: [nexora-momentum]
   workflow_dispatch:

@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Since Android 12L the hotspot on/off broadcast is only delivered to holders of this
          permission, so without it the Hotspot system event never fires. Normal permission,
@@ -59,6 +62,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".nexora.FusionActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.ExpressiveCutout" />
+        <service android:name=".nexora.FusionCardService" android:exported="true" android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter><action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" /></intent-filter>
+            <meta-data android:name="android.nfc.cardemulation.host_apdu_service" android:resource="@xml/fusion_apdu_service" />
+        </service>
         <activity android:name=".MainActivity" android:exported="false" android:theme="@style/Theme.ExpressiveCutout" />
         <activity android:name=".nexora.QuickReplyActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@style/Theme.Nexora.Reply" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
 

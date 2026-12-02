@@ -89,3 +89,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Unlock while playing: keep music without an intervening unlock signature. Respect foreground-player hiding after unlock.
 - Pause or end playback, enable Focus, mute the player, or disable Music on lock screen: the lock card disappears. No overlay on AOD or dark display; lock-screen media stays passive and no notification contents appear.
 - Verify calls and temporary power events retain priority; reduced motion and adaptive performance remain active. Lock-screen effect cadence is capped at 15 Hz.
+
+## Fusion experimental branch
+- Two unlocked Android devices, NFC enabled, one HCE sender and one reader; swap roles to exchange both contacts. No wallet role, network, contact read permission or background scanning. One-time six-digit code and 60-second foreground session; no claimed encrypted or authenticated transport. A nearby hostile reader with the code may retrieve the explicitly offered contact.
+- Test supported and unsupported devices, wrong code, timeout, lock, background, tag loss, malformed APDUs, contact preview and explicit Android contact editor. Confirm no contact contents or codes appear in logs or island events. Test actual NFC on Pixel, Samsung and Xiaomi before promotion.
