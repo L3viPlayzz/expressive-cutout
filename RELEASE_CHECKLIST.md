@@ -161,3 +161,33 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 149 (integration checks)
 - Move obscured gesture tracking into the security filtering path so Android cannot discard an obscured event before the gesture is invalidated. Validate unsigned AAB archive shape and record branch/commit in CI summaries. Verify the final run and do not treat cancelled runs as successful.
+
+## Build 150 — provisional release candidate
+- Source freeze: no new product features. Consumer release candidate is version `1.3.0-beta.150`, Android version code 150. DEV has the `.dev` package and `-dev` version suffix; Fusion is separate and not included.
+- Build labels 131–150 identify source milestones; cancelled CI runs are not passes. Only use artifacts from the exact final commit after both editions, tests, lint, manifest and AAB gates succeed.
+- Acceptance matrix: record PASS/FAIL/NOT RUN for every case below on the actual device and edition. Require every essential case to pass, at least 90% of all executed cases to pass, and all planned cases to be executed before promoting to public production. This measures test coverage/pass rate, not percentage of bugs removed.
+
+| Scenario | Essential | Result |
+| --- | --- | --- |
+| Clean Consumer install and consent | Yes | Not run |
+| Upgrade previous Consumer preserving preferences | Yes | Not run |
+| Separate DEV installation and grants | Yes | Not run |
+| Real notification opens expanded for three seconds | Yes | Not run |
+| Notification burst, no missing or duplicate cards | Yes | Not run |
+| Silent notification, Focus and DND | Yes | Not run |
+| Inbox local swipe and clear, Android notifications preserved | Yes | Not run |
+| Quick Reply and stale/obscured touch rejection | Yes | Not run |
+| Media controls and seek across player changes | Yes | Not run |
+| Incoming and ongoing call controls | Yes | Not run |
+| Timer updates and actions | Yes | Not run |
+| Lock-screen privacy and playback | Yes | Not run |
+| Charger plug/unplug and status changes | Yes | Not run |
+| Disable Island, service disconnect and recovery | Yes | Not run |
+| Android 10 low-RAM / floating fallback | Yes | Not run |
+| Pixel portrait geometry and touch pass-through | Yes | Not run |
+| Reduced motion and animation transitions | No | Not run |
+| Ten offline language choices and restart | No | Not run |
+| Thermal, power-saver and memory-pressure adaptation | Yes | Not run |
+| 48-hour daily-use battery and crash observation | Yes | Not run |
+
+Signing, Play policy, GPL corresponding source, privacy disclosures and required closed testing remain publication prerequisites. No release or upload has been authorized by this source milestone.

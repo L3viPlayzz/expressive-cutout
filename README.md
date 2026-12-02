@@ -7,7 +7,7 @@ A native Android live-activity overlay, with a centered camera island, Horizon c
 - Consumer: no root required, manual Android permission setup. No ads or network permission.
 - DEV: separate package with local Motion Lab, benchmarks and explicitly initiated Shizuku experiments.
 - Fixed Host Motion uses stable window geometry on supported Android versions; older devices use the existing fallback.
-- Release candidate targets Android 17 (API 37). See GitHub Actions for builds; release AAB is unsigned until the publisher signs it.
+- Build 150 (`1.3.0-beta.150`) is the provisional release candidate; targets Android 17 (API 37), minSdk 29. See GitHub Actions for matching successful artifacts; release AAB is unsigned until the publisher signs it. Physical-device acceptance and publishing requirements are not yet verified.
 
 ## Privacy and licensing
 [Privacy policy](PRIVACY.md) · [GPL-3.0 license](LICENSE) · [Release checklist](RELEASE_CHECKLIST.md).

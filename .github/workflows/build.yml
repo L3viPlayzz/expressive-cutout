@@ -131,6 +131,7 @@ jobs:
           NEXORA_EDITION: ${{ matrix.folder }}
         run: |
           printf '### %s edition\nCommit: `%s`\nBranch: `%s`\n' "$NEXORA_EDITION" "$GITHUB_SHA" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^[[:space:]]*version(Code|Name) =' app/build.gradle.kts >> "$GITHUB_STEP_SUMMARY"
       - name: Print lint errors
         if: always()
         run: |
