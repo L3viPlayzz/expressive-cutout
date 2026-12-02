@@ -48,6 +48,39 @@ jobs:
           PY
       - name: Assemble edition
         run: ./gradlew assemble${{ matrix.variant }}Debug --no-daemon
+      - name: Verify packaged edition and permissions
+        env:
+          NEXORA_EDITION: ${{ matrix.folder }}
+        run: |
+          APK="app/build/outputs/apk/$NEXORA_EDITION/debug/app-$NEXORA_EDITION-debug.apk"
+          ANALYZER="$(command -v apkanalyzer || true)"
+          if [ -z "$ANALYZER" ]; then ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"; fi
+          "$ANALYZER" manifest print "$APK" > packaged-manifest.xml
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          root = ET.parse('packaged-manifest.xml').getroot()
+          android = '{http://schemas.android.com/apk/res/android}'
+          edition = os.environ['NEXORA_EDITION']
+          expected = 'com.nexora.island' + ('.dev' if edition == 'developer' else '')
+          assert root.get('package') == expected, 'Unexpected edition package'
+          permissions = {node.get(android+'name') for node in root.findall('uses-permission')}
+          assert 'android.permission.INTERNET' not in permissions, 'Unexpected Internet permission'
+          app = root.find('application')
+          assert app is not None
+          assert app.get(android+'usesCleartextTraffic') == 'false', 'Cleartext traffic must be disabled'
+          if edition == 'consumer':
+              assert app.get(android+'allowBackup') == 'false', 'Consumer backup must be disabled'
+              assert not permissions.intersection({'android.permission.POST_NOTIFICATIONS', 'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS', 'moe.shizuku.manager.permission.API_V23'}), 'DEV permission in Consumer'
+              for node in app.findall('receiver'):
+                  if node.get(android+'name','').endswith(('TestReplyReceiver','TestCallReceiver')):
+                      assert node.get(android+'enabled') == 'false', 'Test receiver enabled in Consumer'
+              assert not any(node.get(android+'name','').endswith('ShizukuProvider') for node in app.findall('provider')), 'Shizuku provider in Consumer'
+          for node in app.findall('activity'):
+              if node.get(android+'name','').endswith('QuickReplyActivity'):
+                  assert node.get(android+'exported') == 'false', 'Reply activity must be private'
+          print('Verified packaged manifest:', expected)
+          PY
       - name: Run unit tests
         run: ./gradlew test${{ matrix.variant }}DebugUnitTest --no-daemon
       - name: Upload unit test reports

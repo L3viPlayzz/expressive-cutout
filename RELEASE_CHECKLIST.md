@@ -130,3 +130,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 139 (settings and locale)
 - Recover unsupported stored language selection after upgrade and keep app search translated; ignore individual invalid launcher metadata and do not attach results to a destroyed Activity. Human translation review still required.
+
+## Stability round — build 140 (packaged release checks)
+- CI now checks the actual packaged debug APK manifest for edition identity, network permissions, Consumer-only restrictions and private reply activity. A failing gate must be investigated rather than bypassed.
+- Build labels are development milestones, not evidence that every workflow or hardware test passed. Verify the final commit's actual artifacts and test reports before release.
