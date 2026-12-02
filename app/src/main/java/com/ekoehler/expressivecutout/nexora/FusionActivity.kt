@@ -9,12 +9,17 @@ import android.nfc.NfcAdapter
 import android.nfc.cardemulation.CardEmulation
 import android.nfc.tech.IsoDep
 import android.os.Bundle
+import android.os.Build
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.InputType
 import android.view.WindowManager
+import android.view.View
+import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -48,9 +53,12 @@ class FusionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
         adapter = NfcAdapter.getDefaultAdapter(this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+            isSaveEnabled = false
             setPadding(dp(24), dp(28), dp(24), dp(28))
             setBackgroundColor(0xFF101017.toInt())
         }
@@ -60,10 +68,15 @@ class FusionActivity : ComponentActivity() {
         }
         fun field(hintText: String, type: Int): EditText = EditText(this).apply {
             hint = hintText; inputType = type; setTextColor(Color.WHITE); setHintTextColor(0xFFAAAAB8.toInt())
-            isSaveEnabled = false; filterTouchesWhenObscured = true; layout.addView(this)
+            isSaveEnabled = false; filterTouchesWhenObscured = true
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            filters = arrayOf(android.text.InputFilter.LengthFilter(220))
+            layout.addView(this)
         }
         fun button(title: String, action: () -> Unit): Button = Button(this).apply {
             text = title; isAllCaps = false; filterTouchesWhenObscured = true
+            setOnTouchListener { _, event -> (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED)) != 0 }
             setOnClickListener { action() }; layout.addView(this)
         }
         label("NEXORA FUSION", 27f)
@@ -80,12 +93,12 @@ class FusionActivity : ComponentActivity() {
         code.filters = arrayOf(android.text.InputFilter.LengthFilter(6))
         button("Receive via NFC") { startReceive() }
         save = button("Save received contact") { saveContact() }.apply { isEnabled = false }
-        button("Stop / clear") { stopSession(); clearReceived(); status.text = "Ready" }
+        button("Stop / clear") { stopSession(); clearReceived(); clearFields(); status.text = "Ready" }
         button("NFC settings") { runCatching { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) } }
         setContentView(ScrollView(this).apply { addView(layout) })
         lifecycleScope.launch {
             FusionSession.offered.collect {
-                if (resumed && role == 1) {
+                if (resumed && role == 1 && !FusionSession.active()) {
                     stopSession()
                     status.text = "Contact offered. Ask the receiver to confirm it arrived."
                 }
@@ -99,7 +112,7 @@ class FusionActivity : ComponentActivity() {
         resumed = false
         stopSession()
         clearReceived()
-        name.text?.clear(); phone.text?.clear(); email.text?.clear(); code.text?.clear()
+        clearFields()
         status.text = "Session ended"
         super.onPause()
     }
@@ -116,6 +129,9 @@ class FusionActivity : ComponentActivity() {
     }
 
     private fun clearReceived() { received = null; save.isEnabled = false }
+
+    /** Do not retain input after explicit cancellation or leaving the page. */
+    private fun clearFields() { name.text?.clear(); phone.text?.clear(); email.text?.clear(); code.text?.clear() }
 
     private fun ready(): NfcAdapter? {
         val nfc = adapter
@@ -149,23 +165,26 @@ class FusionActivity : ComponentActivity() {
         val command = FusionProtocol.read(code.text.toString()) ?: run { status.text = "Enter the sender's six-digit code."; return }
         role = 2
         val current = generation
+        val began = SystemClock.elapsedRealtime()
+        fun currentSession(): Boolean = resumed && generation == current &&
+            FusionProtocol.sessionValid(SystemClock.elapsedRealtime(), began, FusionSession.SESSION_MS) && unlocked()
         val busy = AtomicBoolean(false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         status.text = "Hold the backs of both phones together."
         val started = runCatching {
             nfc.enableReaderMode(this, { tag ->
-                if (resumed && generation == current && busy.compareAndSet(false, true)) {
+                if (currentSession() && busy.compareAndSet(false, true)) {
                     val contact = runCatching {
                         val iso = IsoDep.get(tag) ?: return@runCatching null
                         iso.use {
                             it.connect(); it.timeout = 2500
-                            if (!it.transceive(FusionProtocol.select).contentEquals(FusionProtocol.ok)) null
+                            if (!currentSession() || !it.transceive(FusionProtocol.select).contentEquals(FusionProtocol.ok) || !currentSession()) null
                             else FusionProtocol.responseContact(it.transceive(command))
                         }
                     }.getOrNull()
                     runOnUiThread {
                         busy.set(false)
-                        if (resumed && generation == current && unlocked()) {
+                        if (currentSession()) {
                             if (contact == null) status.text = "No contact received. Check the code and reposition the phones."
                             else {
                                 stopSession()

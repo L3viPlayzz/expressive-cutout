@@ -8,6 +8,10 @@ internal object FusionProtocol {
     data class Contact(val name: String, val phone: String, val email: String)
 
     private const val MAX_BYTES = 220
+
+    /** Elapsed time, not wall-clock time; reject a response at or after expiry. */
+    fun sessionValid(now: Long, started: Long, duration: Long): Boolean =
+        started >= 0L && now >= started && duration > 0L && now - started < duration
     val select: ByteArray get() = byteArrayOf(0, 0xA4.toByte(), 4, 0, 8, 0xF0.toByte(), 0x4E, 0x45, 0x58, 0x4F, 0x52, 0x41, 1, 0)
     val ok: ByteArray get() = byteArrayOf(0x90.toByte(), 0)
     val denied: ByteArray get() = byteArrayOf(0x69, 0x85.toByte())

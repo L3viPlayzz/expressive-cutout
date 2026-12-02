@@ -98,3 +98,5 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Exercise media track changes while a temporary notification is expanded; do not interrupt its three-second dwell. Incoming calls retain priority.
 - Change a notification during a touch; stale controls must not fire. Locking, disabling the Island or entering Focus must prevent notification actions. Verify clear-all removes queued revisions only from NEXORA, not Android.
 - Release only after Consumer/DEV builds, lint, unit tests and real-device interaction, battery and permission tests pass. No new features in this freeze.
+
+- Fusion freeze: verify reader timeout against elapsed realtime even when the main thread is delayed; switch roles, background or lock during an NFC read and confirm no late result is accepted. Verify obscured touches are rejected and input is cleared on cancellation. NFC remains experimental and unencrypted; do not promote it to production without a separate transport security review and two-device validation.

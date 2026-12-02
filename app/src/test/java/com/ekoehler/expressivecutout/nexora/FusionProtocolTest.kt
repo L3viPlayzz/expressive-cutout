@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FusionProtocolTest {
+    @Test fun expiredOrInvalidSessionsNeverAcceptData() {
+        assertTrue(FusionProtocol.sessionValid(59999L, 0L, 60000L))
+        assertFalse(FusionProtocol.sessionValid(60000L, 0L, 60000L))
+        assertFalse(FusionProtocol.sessionValid(99L, 100L, 60000L))
+        assertFalse(FusionProtocol.sessionValid(100L, 100L, 0L))
+    }
     @Test fun contactRoundTrip() {
         val contact = FusionProtocol.Contact("Zoë", "+31 123", "test@example.org")
         val encoded = requireNotNull(FusionProtocol.encode(contact))
