@@ -93,3 +93,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 ## Fusion experimental branch
 - Two unlocked Android devices, NFC enabled, one HCE sender and one reader; swap roles to exchange both contacts. No wallet role, network, contact read permission or background scanning. One-time six-digit code and 60-second foreground session; no claimed encrypted or authenticated transport. A nearby hostile reader with the code may retrieve the explicitly offered contact.
 - Test supported and unsupported devices, wrong code, timeout, lock, background, tag loss, malformed APDUs, contact preview and explicit Android contact editor. Confirm no contact contents or codes appear in logs or island events. Test actual NFC on Pixel, Samsung and Xiaomi before promotion.
+
+## Stability freeze
+- Exercise media track changes while a temporary notification is expanded; do not interrupt its three-second dwell. Incoming calls retain priority.
+- Change a notification during a touch; stale controls must not fire. Locking, disabling the Island or entering Focus must prevent notification actions. Verify clear-all removes queued revisions only from NEXORA, not Android.
+- Release only after Consumer/DEV builds, lint, unit tests and real-device interaction, battery and permission tests pass. No new features in this freeze.
