@@ -182,6 +182,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private fun focused()=enabled("focus_mode",false)
     private var batteryLevel = -1
     private val progressKeys=mutableSetOf<String>()
+    /** Distinguish fresh posts from existing inbox entries and deduplicate the two delivery paths. */
+    private var snapshotRevisions:Map<String,Long>?=null
+    private val receivedRevisions=LinkedHashMap<String,Long>()
     private var plugged = false
     private var batteryStatus=-1
     private var batteryVoltage=-1
@@ -392,21 +395,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }.getOrDefault(false)
         scope.launch { IslandEventBus.signals.collect { signal ->
             when (signal) {
-                is CutoutSignal.Notification -> {
-                    // Never remove or snooze the user's actual notification in the new renderer.
-                    // The listener is configured not to hold notifications in Reborn.
-                    if (!focused() && signal.packageName !in mutedApps && enabled("notifications") && !keyguard.isKeyguardLocked && (!signal.isSilent || enabled("silent_notifications"))) {
-                        val p = signal.progressData
-                        val live=p!=null && !p.isComplete && enabled("live_progress")
-                        val duplicate=live && signal.key?.let{!progressKeys.add(it)}==true
-                        if(duplicate && flash?.key!=signal.key) return@collect
-                        if(p?.isComplete==true)signal.key?.let{progressKeys.remove(it)}
-                        show(Card(if(p!=null && !p.isComplete && enabled("live_progress"))"progress" else "message", if(enabled("message_text"))signal.title ?: signal.appName ?: "Notification" else signal.appName ?: "Notification",
-                            if(enabled("message_text")) signal.text ?: signal.appName.orEmpty() else signal.appName.orEmpty(), appAccent(signal.packageName), signal.contentIntent, signal.key,
-                            p?.takeIf { it.max > 0 }?.let { it.current.toFloat() / it.max },
-                            appIcon(signal.packageName), if(enabled("message_text"))signal.actions.sortedByDescending{it.reply!=null}.take(8) else emptyList(), packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
-                    }
-                }
+                is CutoutSignal.Notification -> receiveNotification(signal)
                 is CutoutSignal.System -> if (!focused() && prefs.getBoolean("events", true)) {
                     val t = signal.type.name
                     if(!BuildConfig.NEXORA_DEV && (t.startsWith("ADB_") || t.startsWith("WIRELESS_DEBUGGING_")))return@collect
@@ -492,11 +481,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(!connected){
                 pending.removeAll{it.second.key!=null && it.second.demoId==null}
                 if(flash?.kind in listOf("message","progress") && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false}
-                inboxOpen=false;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();dismissedInbox.clear();progressKeys.clear();scheduleRender()
+                inboxOpen=false;inboxRows=emptyList();inboxSource=null;inboxFiltered=emptyList();dismissedInbox.clear();progressKeys.clear();snapshotRevisions=null;receivedRevisions.clear();scheduleRender()
             }
         } }
         scope.launch { NotificationInboxBus.removed.collect { key ->
-            progressKeys.remove(key);dismissedInbox.remove(key);pending.removeAll{it.second.key==key}
+            progressKeys.remove(key);dismissedInbox.remove(key);receivedRevisions.remove(key);pending.removeAll{it.second.key==key}
             if(flash?.key==key){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null}
             scheduleRender()
         } }
@@ -525,10 +514,39 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val active=items.filter{it.progress!=null || it.progressIndeterminate}.mapTo(mutableSetOf()){it.key}
             progressKeys.retainAll(active)
             val revisions=items.associate{it.key to it.postTimeMs}
+            val previous=snapshotRevisions
+            snapshotRevisions=revisions
             if(dismissedInbox.entries.removeAll{revisions[it.key]!=it.value})inboxSource=null
+            if(previous!=null && CutoutNotificationListenerService.bound.value){
+                val wall=System.currentTimeMillis()
+                items.asReversed().forEach{item->
+                    if(NexoraPolicy.recoverNotification(previous[item.key],receivedRevisions[item.key],item.postTimeMs,wall) && notificationAllowed(item.packageName,item.silent)){
+                        CutoutNotificationListenerService.recoverNotificationSignal(item.key,item.postTimeMs)?.let(::receiveNotification)
+                    }
+                }
+            }
             scheduleRender()
         } }
         render()
+    }
+    /** The same visibility gates apply to direct events and recovered posts. */
+    private fun notificationAllowed(pkg:String,silent:Boolean)=enabled("enabled") && displayAwake() && !focused() && pkg !in mutedApps && enabled("notifications") && !keyguard.isKeyguardLocked && (!silent || enabled("silent_notifications"))
+    /** Recover missing event delivery without replaying the notification on each ranking update. */
+    private fun receiveNotification(signal:CutoutSignal.Notification){
+        val key=signal.key
+        val already=key!=null && receivedRevisions[key]==signal.postTimeMs
+        if(key!=null){receivedRevisions[key]=signal.postTimeMs;while(receivedRevisions.size>256)receivedRevisions.remove(receivedRevisions.keys.first())}
+        if(!notificationAllowed(signal.packageName,signal.isSilent))return
+        val p=signal.progressData
+        val live=p!=null && !p.isComplete && enabled("live_progress")
+        if(already && !live && flash?.key!=key && key!=null)return
+        val duplicate=live && key?.let{!progressKeys.add(it)}==true
+        if(duplicate && flash?.key!=key)return
+        if(p?.isComplete==true)key?.let{progressKeys.remove(it)}
+        val showText=enabled("message_text")
+        show(Card(if(live)"progress" else "message",if(showText)signal.title?.takeIf{it.isNotBlank()} ?: signal.appName ?: "Notification" else signal.appName ?: "Notification",
+            if(showText)signal.text ?: signal.appName.orEmpty() else signal.appName.orEmpty(),appAccent(signal.packageName),signal.contentIntent,key,
+            p?.takeIf{it.max>0}?.let{it.current.toFloat()/it.max},appIcon(signal.packageName),if(showText)signal.actions.sortedByDescending{it.reply!=null}.take(8) else emptyList(),packageName=signal.packageName,appName=signal.appName,postTimeMs=signal.postTimeMs))
     }
     private fun openLive(kind: String) {
         if(!enabled("enabled") || !displayAwake() || (keyguard.isKeyguardLocked && kind!="call"))return
@@ -553,7 +571,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         if(inboxOpen && card.demoId==null && card.kind in setOf("message","progress")){scheduleRender();return}
         if(inboxOpen && !ringing()){inboxOpen=false;inboxRows=emptyList();inboxScroll=0f}
-        if(ringing() || (card.demoId==null && flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (card.demoId==null && enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
+        if(ringing() || (card.demoId==null && flash?.kind=="message" && now<autoCollapseAt && (card.key==null || card.key!=flash?.key)) || (card.demoId==null && flash?.kind=="energy" && card.kind!="energy" && now<flashUntil) || (card.demoId==null && enabled("queue_events",false) && flash!=null && now<autoCollapseAt && (card.key==null || card.key!=flash?.key))){
             if(card.key!=null)pending.removeAll{it.second.key==card.key}
             if(pending.size>=8)pending.removeFirst()
             pending.addLast(now to card)

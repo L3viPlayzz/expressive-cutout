@@ -94,3 +94,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Exercise media track changes while a temporary notification is expanded; do not interrupt its three-second dwell. Incoming calls retain priority.
 - Change a notification during a touch; stale controls must not fire. Locking, disabling the Island or entering Focus must prevent notification actions. Verify clear-all removes queued revisions only from NEXORA, not Android.
 - Release only after Consumer/DEV builds, lint, unit tests and real-device interaction, battery and permission tests pass. No new features in this freeze.
+
+## Notification delivery regression
+- With only one edition's accessibility overlay active, grant notification access to that edition; test real messages and DEV local Android test notifications. Verify fresh inbox additions recover missing events once, without replaying old snapshots at bind, without duplicate pops, and with actual supported actions.
+- Verify priority-mode allowed notifications, silent notifications, Focus, lock screen and DND suppression; test notification bursts and ensure a displayed message has its full dwell before another queued event.

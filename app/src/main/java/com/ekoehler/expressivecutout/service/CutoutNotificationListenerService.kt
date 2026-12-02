@@ -286,10 +286,14 @@ class CutoutNotificationListenerService : NotificationListenerService() {
      * Calls and timers are deliberately handled before this check ever runs: they break through DND
      * by design, and an island that hid an incoming call would be worse than no island at all.
      */
-    private fun suppressedByDnd(): Boolean {
+    private fun suppressedByDnd(sbn:StatusBarNotification,rankingMap:RankingMap?=null): Boolean {
         if (displayWhileDnd) return false
         return when (currentInterruptionFilter) {
-            INTERRUPTION_FILTER_PRIORITY,
+            INTERRUPTION_FILTER_PRIORITY -> {
+                val rank=Ranking()
+                val found=runCatching{rankingMap?.getRanking(sbn.key,rank)==true || currentRanking?.getRanking(sbn.key,rank)==true}.getOrDefault(false)
+                !found || !rank.matchesInterruptionFilter()
+            }
             INTERRUPTION_FILTER_ALARMS,
             INTERRUPTION_FILTER_NONE -> true
             else -> false
@@ -593,7 +597,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
 
         // Unlike the two branches above, this one doesn't return: album art has to reach the music
         // tile even for a notification that goes on to be filtered out and never becomes a pill.
-        notification.publishMediaArt()
+        runCatching{notification.publishMediaArt()}
 
         // A held notification coming back. The user acted on its pill, so now that the framework has
         // handed it back — and it can be cancelled at all — kill it before any of it reaches the
@@ -616,7 +620,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
             return
         }
 
-        if (suppressedByDnd()) {
+        if (suppressedByDnd(notification,rankingMap)) {
             return
         }
 
@@ -646,9 +650,9 @@ class CutoutNotificationListenerService : NotificationListenerService() {
             postTimeMs = postTimeMs,
             key = notification.key,
             contentIntent = notification.notification.contentIntent,
-            actions = notification.notification.surfaceableActions(),
-            largeIcon = notification.notification.getLargeIcon(),
-            smallIcon = notification.notification.smallIcon,
+            actions = runCatching{notification.notification.surfaceableActions()}.getOrDefault(emptyList()),
+            largeIcon = runCatching{notification.notification.getLargeIcon()}.getOrNull(),
+            smallIcon = runCatching{notification.notification.smallIcon}.getOrNull(),
             progressData = progress,
             isSilent = isSilent,
         )
@@ -1031,6 +1035,18 @@ class CutoutNotificationListenerService : NotificationListenerService() {
     }
 
     companion object {
+        /** Rebuild a fresh inbox post from the live notification if its original event was missed. */
+        internal fun recoverNotificationSignal(key:String,postTime:Long):CutoutSignal.Notification? {
+            val listener=instance ?: return null
+            return runCatching {
+                val item=listener.getActiveNotifications(arrayOf(key))?.firstOrNull{it.key==key && it.postTime==postTime} ?: return@runCatching null
+                listener.run {
+                    if(!item.shouldSurface() || CallNotificationParser.isCall(item) || TimerNotificationParser.isTimer(item) || suppressedByDnd(item))return@runCatching null
+                    val n=item.notification
+                    CutoutSignal.Notification(packageName=item.packageName,title=n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),text=n.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),appName=appName(item.packageName),postTimeMs=item.postTime,key=item.key,contentIntent=n.contentIntent,actions=runCatching{n.surfaceableActions()}.getOrDefault(emptyList()),progressData=getProgressDataOrNull(item),isSilent=isSilentNotification(item))
+                }
+            }.getOrNull()
+        }
         internal fun replyTicket(key:String,pkg:String,postTime:Long):ReplyTicket?=instance?.let{runCatching{it.liveReply(key,pkg,postTime)?.first}.getOrNull()}
         internal fun replyStillValid(ticket:ReplyTicket):Boolean=replyTicket(ticket.key,ticket.pkg,ticket.postTime)?.let{current->
             current.action==ticket.action && current.resultKey==ticket.resultKey && QuickReplyPolicy.sameRevision(ticket.postTime,current.postTime,ticket.title,current.title,ticket.body,current.body)
