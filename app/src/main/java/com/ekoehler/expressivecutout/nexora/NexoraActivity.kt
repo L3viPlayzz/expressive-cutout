@@ -134,7 +134,7 @@ class NexoraActivity : ComponentActivity() {
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window,false)
         androidx.core.view.WindowCompat.getInsetsController(window,window.decorView).apply{isAppearanceLightStatusBars=false;isAppearanceLightNavigationBars=false}
         firstLanguage=NexoraLanguage.chosen(this)==null
-        languageSelection=savedInstanceState?.getString("languageSelection") ?: NexoraLanguage.chosen(this) ?: NexoraLanguage.SYSTEM
+        languageSelection=NexoraLanguage.selection(savedInstanceState?.getString("languageSelection") ?: NexoraLanguage.chosen(this))
         page=if(firstLanguage)"language" else savedInstanceState?.getString("page") ?: "home"
         if(!firstLanguage)SmartSetup.apply(this)
         if(!isDev && page in setOf("lab","statusbar"))page="home"
@@ -579,7 +579,7 @@ class NexoraActivity : ComponentActivity() {
                 pageFrame("Apps & exclusions","Turn off notifications and music for individual apps.")
                 val container=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
                 val search=EditText(this).apply{
-                    hint="Search apps";setHintTextColor(muted);setTextColor(white);setSingleLine(true)
+                    hint=tr("Search apps");setHintTextColor(muted);setTextColor(white);setSingleLine(true)
                     background=surface(Color.rgb(24,26,34),16);setPadding(dp(14),dp(10),dp(14),dp(10))
                 }
                 add(search);add(container)
@@ -589,7 +589,7 @@ class NexoraActivity : ComponentActivity() {
                 mainScope.launch {
                     val apps=withContext(Dispatchers.IO){
                         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)
-                            .map{it.activityInfo.packageName to it.loadLabel(pm).toString()}.distinctBy{it.first}.filter{it.first!=packageName}.sortedBy{it.second.lowercase()}
+                            .mapNotNull{info->runCatching{info.activityInfo.packageName to info.loadLabel(pm).toString()}.getOrNull()}.distinctBy{it.first}.filter{it.first!=packageName}.sortedBy{it.second.lowercase(java.util.Locale.ROOT)}
                     }
                     val disabled=store.disabledPackages.first().toMutableSet()
                     fun fill(q:String){
@@ -605,7 +605,7 @@ class NexoraActivity : ComponentActivity() {
                             container.addView(sw,LinearLayout.LayoutParams(-1,-2))
                         }
                     }
-                    if(page=="apps" && pageEpoch==epoch){
+                    if(page=="apps" && pageEpoch==epoch && !isFinishing && !isDestroyed){
                         fill(search.text.toString())
                         search.addTextChangedListener(object:android.text.TextWatcher{
                             override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int)=Unit

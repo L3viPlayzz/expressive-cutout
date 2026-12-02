@@ -127,3 +127,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 138 (reply security)
 - An obscured touch cancels the complete Send gesture, even if later touch events are clean; sending also requires a resumed reply activity. Verify partial overlays, interruption, lock and stale offers on hardware.
+
+## Stability round — build 139 (settings and locale)
+- Recover unsupported stored language selection after upgrade and keep app search translated; ignore individual invalid launcher metadata and do not attach results to a destroyed Activity. Human translation review still required.

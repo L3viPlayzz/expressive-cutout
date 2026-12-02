@@ -17,6 +17,11 @@ class SmartSetupTest{
         assertFalse(SetupPolicy.mayRetry(true,false,0,1000))
         assertFalse(SetupPolicy.mayRetry(true,false,-1,-1))
     }
+    @Test fun savedLanguageSelectionIsAlwaysSupported(){
+        assertEquals("system",NexoraLanguage.selection(null))
+        assertEquals("system",NexoraLanguage.selection("removed"))
+        assertEquals("nl",NexoraLanguage.selection("nl"))
+    }
     @Test fun languageFallback(){
         assertEquals("nl",NexoraLanguage.resolve("system","nl-NL"))
         assertEquals("fr",NexoraLanguage.resolve("fr-FR","en"))

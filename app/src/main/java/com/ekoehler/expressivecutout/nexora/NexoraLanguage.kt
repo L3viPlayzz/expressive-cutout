@@ -12,7 +12,9 @@ internal object NexoraLanguage {
     private const val KEY="choice"
     private var dictionary:Map<String,List<String>>?=null
     private fun prefs(context:Context)=context.getSharedPreferences(FILE,Context.MODE_PRIVATE)
-    fun chosen(context:Context)=prefs(context).getString(KEY,null)
+    fun chosen(context:Context)=prefs(context).getString(KEY,null)?.takeIf{it==SYSTEM || it in tags}
+    /** Saved UI state can outlive an app update or a removed language option. */
+    fun selection(value:String?):String=value?.takeIf{it==SYSTEM || it in tags} ?: SYSTEM
     fun resolve(choice:String?,systemTag:String):String{
         val language=Locale.forLanguageTag(if(choice==null || choice==SYSTEM)systemTag else choice).language
         return language.takeIf{it in tags} ?: "en"
