@@ -3,6 +3,9 @@ package com.ekoehler.expressivecutout.nexora
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
     const val NOTIFICATION_DWELL_MS=3000L
+    /** Only a changed, recent inbox revision missing from direct delivery is eligible for recovery. */
+    fun recoverNotification(previous:Long?,received:Long?,posted:Long,now:Long):Boolean =
+        posted>0L && now>=posted && now-posted<=8000L && previous!=posted && received!=posted
     /** Media updates must not cut short a temporary notification or charging event. */
     fun protectTransient(kind:String?,now:Long,expiry:Long):Boolean =
         (kind=="message" || kind=="energy") && now<expiry

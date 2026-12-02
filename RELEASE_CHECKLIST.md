@@ -100,3 +100,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Release only after Consumer/DEV builds, lint, unit tests and real-device interaction, battery and permission tests pass. No new features in this freeze.
 
 - Fusion freeze: verify reader timeout against elapsed realtime even when the main thread is delayed; switch roles, background or lock during an NFC read and confirm no late result is accepted. Verify obscured touches are rejected and input is cleared on cancellation. NFC remains experimental and unencrypted; do not promote it to production without a separate transport security review and two-device validation.
+
+## Notification delivery regression
+- With only one edition's accessibility overlay active, grant notification access to that edition; test real messages and DEV local Android test notifications. Verify fresh inbox additions recover missing events once, without replaying old snapshots at bind, without duplicate pops, and with actual supported actions.
+- Verify priority-mode allowed notifications, silent notifications, Focus, lock screen and DND suppression; test notification bursts and ensure a displayed message has its full dwell before another queued event.
