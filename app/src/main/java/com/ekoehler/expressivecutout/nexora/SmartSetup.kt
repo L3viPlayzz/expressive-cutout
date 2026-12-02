@@ -10,7 +10,7 @@ import kotlin.math.ceil
 internal object SetupPolicy{
     fun height(cameraHeightDp:Float,compatible:Boolean):Int=
         if(compatible && cameraHeightDp.isFinite() && cameraHeightDp>0f)maxOf(28,ceil(cameraHeightDp+3f).toInt()).coerceAtMost(44) else 28
-    fun mayRetry(granted:Boolean,bound:Boolean,now:Long,last:Long):Boolean=granted && !bound && (last<0L || now-last>=30000L)
+    fun mayRetry(granted:Boolean,bound:Boolean,now:Long,last:Long):Boolean=granted && !bound && now>=0L && (last<0L || (now>=last && now-last>=30000L))
 }
 internal object SmartSetup{
     private var lastRebind=-1L
@@ -29,7 +29,8 @@ internal object SmartSetup{
     }
     fun recover(context:Context):Boolean{
         val now=SystemClock.elapsedRealtime()
-        if(!SetupPolicy.mayRetry(Permissions.isNotificationAccessGranted(context),CutoutNotificationListenerService.bound.value,now,lastRebind))return false
+        if(CutoutNotificationListenerService.bound.value){lastRebind=-1L;return false}
+        if(!SetupPolicy.mayRetry(Permissions.isNotificationAccessGranted(context),false,now,lastRebind))return false
         lastRebind=now
         CutoutNotificationListenerService.requestRebind(context)
         return true

@@ -232,6 +232,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
 
     private fun resetListenerState(){
         recountJob?.cancel();recountJob=null
+        behaviourJob?.cancel();behaviourJob=null
         stopCallWatchdog();callStateMonitor.stop()
         currentCallKey=null;currentTimerKey=null;currentMediaArtKey=null;appNames.evictAll()
         if(instance!==this)return
@@ -1182,6 +1183,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
          * toggle the permission off and on by hand. A no-op if the grant isn't actually held.
          */
         fun requestRebind(context: Context) {
+            if(!com.ekoehler.expressivecutout.permissions.Permissions.isNotificationAccessGranted(context) || bound.value)return
             val component = ComponentName(context, CutoutNotificationListenerService::class.java)
             runCatching { requestRebind(component) }
                 .onFailure { Log.w(TAG, "Failed to request listener rebind", it) }

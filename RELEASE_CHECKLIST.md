@@ -121,3 +121,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 136 (adaptive performance)
 - Unknown or obsolete manual profiles resolve to auto; reject invalid frame intervals and advance the cadence ceiling rather than a temporary pressure tier. Test recovery from temporary heat or memory pressure.
+
+## Stability round — build 137 (binding recovery)
+- Clear the reconnect cooldown after a healthy notification binding, cancel obsolete behavior collectors on disconnect, and recheck consent at the actual rebind entrypoint. Test separate grants for both editions.

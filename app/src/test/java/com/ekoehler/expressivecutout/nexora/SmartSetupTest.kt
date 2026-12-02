@@ -14,6 +14,8 @@ class SmartSetupTest{
         assertFalse(SetupPolicy.mayRetry(true,true,40000,0))
         assertFalse(SetupPolicy.mayRetry(true,false,29999,0))
         assertTrue(SetupPolicy.mayRetry(true,false,30000,0))
+        assertFalse(SetupPolicy.mayRetry(true,false,0,1000))
+        assertFalse(SetupPolicy.mayRetry(true,false,-1,-1))
     }
     @Test fun languageFallback(){
         assertEquals("nl",NexoraLanguage.resolve("system","nl-NL"))

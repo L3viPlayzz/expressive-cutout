@@ -143,7 +143,10 @@ class NexoraActivity : ComponentActivity() {
         calibrationMode=savedInstanceState?.getInt("calibrationMode",1) ?: 1
         if(calibrating)drawCalibration() else drawPage()
         mainScope.launch{CutoutAccessibilityService.bound.collect{if(!calibrating && page in setOf("home","access") && !isFinishing && !isDestroyed)drawPage()}}
-        mainScope.launch{CutoutNotificationListenerService.bound.collect{if(!calibrating && page in setOf("home","access") && !isFinishing && !isDestroyed)drawPage()}}
+        mainScope.launch{CutoutNotificationListenerService.bound.collect{connected->
+            if(connected)SmartSetup.recover(this@NexoraActivity)
+            if(!calibrating && page in setOf("home","access") && !isFinishing && !isDestroyed)drawPage()
+        }}
         if(isDev)statusJob=mainScope.launch{
             ShizukuState.status.collect{state->
                 if(state==ShizukuStatus.READY && grantAfterConsent){grantAfterConsent=false;grantAll()}
