@@ -95,6 +95,21 @@ jobs:
       - name: Assemble Play-oriented Consumer release bundle
         if: matrix.folder == 'consumer'
         run: ./gradlew bundleConsumerRelease lintConsumerRelease --no-daemon
+      - name: Validate Consumer release bundle archive
+        if: matrix.folder == 'consumer'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          bundles = list(Path("app/build/outputs/bundle/consumerRelease").glob("*.aab"))
+          assert len(bundles) == 1, "Expected exactly one Consumer AAB"
+          with ZipFile(bundles[0]) as bundle:
+              assert bundle.testzip() is None, "Damaged bundle archive"
+              entries = set(bundle.namelist())
+              assert "base/manifest/AndroidManifest.xml" in entries, "Missing base manifest"
+              assert "BundleConfig.pb" in entries, "Missing bundle configuration"
+              assert not any(n.upper().startswith("META-INF/") and n.upper().endswith((".RSA", ".DSA", ".EC", ".SF")) for n in entries), "CI bundle unexpectedly signed"
+          PY
       - name: Upload unsigned Consumer release bundle
         if: matrix.folder == 'consumer'
         uses: actions/upload-artifact@v4
@@ -110,6 +125,12 @@ jobs:
           name: ${{ matrix.artifact }}
           path: ${{ matrix.artifact }}.apk
           if-no-files-found: error
+      - name: Record edition build provenance
+        if: always()
+        env:
+          NEXORA_EDITION: ${{ matrix.folder }}
+        run: |
+          printf '### %s edition\nCommit: `%s`\nBranch: `%s`\n' "$NEXORA_EDITION" "$GITHUB_SHA" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
       - name: Print lint errors
         if: always()
         run: |

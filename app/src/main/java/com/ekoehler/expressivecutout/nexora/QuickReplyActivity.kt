@@ -112,22 +112,23 @@ class QuickReplyActivity:ComponentActivity(){
         root.addView(editor,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
         val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.END}
         val cancel=Button(this).apply{text=tr("Cancel");isAllCaps=false;setOnClickListener{finish()}}
-        val send=Button(this).apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
+        val send=object:Button(this){
+            private var blockedTouch=false
+            override fun onFilterTouchEventForSecurity(event:android.view.MotionEvent):Boolean{
+                val down=event.actionMasked==android.view.MotionEvent.ACTION_DOWN
+                val obscured=(event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
+                blockedTouch=QuickReplyPolicy.blockTouch(blockedTouch,down,obscured)
+                if(blockedTouch){
+                    val cancelEvent=android.view.MotionEvent.obtain(event)
+                    cancelEvent.action=android.view.MotionEvent.ACTION_CANCEL
+                    try{onTouchEvent(cancelEvent)}finally{cancelEvent.recycle()}
+                    return false
+                }
+                return super.onFilterTouchEventForSecurity(event)
+            }
+        }.apply{text=tr("Send");isAllCaps=false;isEnabled=false;filterTouchesWhenObscured=true}
         actions.addView(cancel);actions.addView(send);root.addView(actions)
         editor.doAfterTextChanged{send.isEnabled=!sending && QuickReplyPolicy.validText(it?.toString().orEmpty())}
-        var blockedTouch=false
-        send.setOnTouchListener{view,event->
-            val down=event.actionMasked==android.view.MotionEvent.ACTION_DOWN
-            val obscured=(event.flags and (android.view.MotionEvent.FLAG_WINDOW_IS_OBSCURED or android.view.MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))!=0
-            blockedTouch=QuickReplyPolicy.blockTouch(blockedTouch,down,obscured)
-            if(blockedTouch){
-                // Cancel the entire gesture, not only the obscured event. A later clean UP must not send.
-                val cancelEvent=android.view.MotionEvent.obtain(event)
-                cancelEvent.action=android.view.MotionEvent.ACTION_CANCEL
-                try{view.onTouchEvent(cancelEvent)}finally{cancelEvent.recycle()}
-            }
-            blockedTouch
-        }
         send.setOnClickListener{
             val value=editor.text?.toString().orEmpty()
             if(sending || !QuickReplyPolicy.validText(value))return@setOnClickListener

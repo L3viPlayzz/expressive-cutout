@@ -29,7 +29,7 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 ## RC8 optimization acceptance
 - Rebind notification listener during call, timer, progress and music. Verify live state restores without replaying old message previews.
 - Dismiss notification while its card is queued or expanded; verify dot, inbox and queue reconcile. Revoke listener access and verify no stale message content.
-- DEV real test notification with listener enabled must enter the actual Android listener pipeline once, and be clearable from inbox. Without the listener, direct simulation remains available.
+- DEV real test notification with listener enabled must enter the actual Android listener pipeline once, and be clearable from inbox. Without the listener, only the separate Motion Lab simulation is available.
 - Confirm app exclusion, Focus mode, ranking updates, album-art fallback and reduced-motion playback progress.
 - Verify memory and CPU with screen-off/idle and active playback, compare Lite/Balanced/Ultra under repeatable conditions. Benchmark cadence is relative to requested effect cadence, not physical GPU FPS.
 - Test real devices, especially Android 10 low-RAM/custom ROM, status bar touch clearance and Pixel fixed-host regression before release.
@@ -158,3 +158,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 148 (DEV benchmark)
 - Do not score a delayed preview against a different expected benchmark step; reject invalid cadence targets and disabled system animations. Benchmark remains synthetic, not a real-world app reliability percentage.
+
+## Stability round — build 149 (integration checks)
+- Move obscured gesture tracking into the security filtering path so Android cannot discard an obscured event before the gesture is invalidated. Validate unsigned AAB archive shape and record branch/commit in CI summaries. Verify the final run and do not treat cancelled runs as successful.

@@ -310,7 +310,7 @@ class NexoraActivity : ComponentActivity() {
         }
         if(!TestNotifier.canPost(this)){if(android.os.Build.VERSION.SDK_INT>=33){requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),602);Toast.makeText(this,tr("Grant permission and tap the test again"),Toast.LENGTH_SHORT).show()};return}
         val manager=getSystemService(android.app.NotificationManager::class.java)
-        if(manager?.areNotificationsEnabled()!=true || manager.getNotificationChannel("test")?.importance==android.app.NotificationManager.IMPORTANCE_NONE){Toast.makeText(this,tr("Test notifications")+" • "+tr("Not granted"),Toast.LENGTH_LONG).show();return}
+        if(manager==null || !manager.areNotificationsEnabled() || manager.getNotificationChannel("test")?.importance==android.app.NotificationManager.IMPORTANCE_NONE){Toast.makeText(this,tr("Test notifications")+" • "+tr("Not granted"),Toast.LENGTH_LONG).show();return}
         runCatching{action()}.onFailure{Toast.makeText(this,tr("Test notifications")+" • "+tr("Settings unavailable"),Toast.LENGTH_LONG).show()}
     }
     private fun testCall(kind:TestCaller.Kind){
