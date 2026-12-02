@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PeakMotionTest {
+    @Test fun batteryPercentRejectsUnknownAndOverflow(){
+        assertEquals(50,ChargeRate.percent(1,2))
+        assertEquals(100,ChargeRate.percent(Int.MAX_VALUE,Int.MAX_VALUE))
+        assertNull(ChargeRate.percent(-1,100))
+        assertNull(ChargeRate.percent(101,100))
+        assertNull(ChargeRate.percent(1,0))
+    }
     @Test fun batterySamplingRequiresActualCharging(){
         assertTrue(ChargeRate.canSample(true,true))
         assertFalse(ChargeRate.canSample(true,false))

@@ -252,7 +252,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         if(intent==null)return
         val level=intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL,-1)
         val scale=intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE,100)
-        batteryLevel=if(level>=0 && scale>0)(level*100/scale).coerceIn(0,100) else -1
+        batteryLevel=ChargeRate.percent(level,scale) ?: -1
         val oldPlug=plugType;val oldStatus=batteryStatus
         plugType=intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0)
         plugged=plugType!=0

@@ -146,3 +146,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 144 (timers)
 - Bind the timer control and open intent to the current live notification and reject a timer changed during a gesture. Do not retain the old call launch intent after a real call revision loses its content intent.
+
+## Stability round — build 145 (battery readings)
+- Unknown battery level stays unknown rather than reporting 100% or 0%; validate raw readings without overflow. AC plug type no longer claims fast charging before current measurements.

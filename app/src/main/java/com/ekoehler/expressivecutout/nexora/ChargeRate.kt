@@ -6,6 +6,8 @@ internal enum class ChargeRate(val title:String,val badge:String) {
     companion object {
         /** A plugged-in device is not necessarily charging. */
         fun canSample(plugged:Boolean,charging:Boolean):Boolean=plugged && charging
+        /** Return unknown rather than inventing a battery reading; use wide arithmetic. */
+        fun percent(level:Int,scale:Int):Int?=if(scale>0 && level in 0..scale)(level.toLong()*100L/scale).toInt() else null
         fun watts(currentMicroamps:Int,voltageMillivolts:Int):Float? {
             if(currentMicroamps<=0 || voltageMillivolts !in 2500..10000)return null
             return (currentMicroamps.toDouble()*voltageMillivolts/1_000_000_000.0).toFloat().takeIf{it in .1f..100f}

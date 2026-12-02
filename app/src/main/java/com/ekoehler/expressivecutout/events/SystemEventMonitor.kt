@@ -93,13 +93,13 @@ class SystemEventMonitor(
                     isFullyChargedState = false
                     val level = getBatteryLevel(context)
                     val plug = getBatteryPlugType(context)
-                    val subtitle = if (plug != null) "$level% • $plug" else "$level%"
+                    val subtitle = listOfNotNull(level?.let{"$it%"},plug).joinToString(" • ").ifBlank{"Charging"}
                     emit(
                         SystemEventPayload(
                             type = SystemEventType.CHARGING_STARTED,
                             title = context.getString(R.string.event_charging_started),
                             subtitle = subtitle,
-                            collapsedBadgeText = "$level%",
+                            collapsedBadgeText = level?.let{"$it%"},
                             actionIntentAction = Settings.ACTION_BATTERY_SAVER_SETTINGS,
                         ),
                     )
@@ -111,8 +111,8 @@ class SystemEventMonitor(
                         SystemEventPayload(
                             type = SystemEventType.CHARGING_STOPPED,
                             title = context.getString(R.string.event_charging_stopped),
-                            subtitle = "$level% remaining",
-                            collapsedBadgeText = "$level%",
+                            subtitle = level?.let{"$it% remaining"} ?: "Charger disconnected",
+                            collapsedBadgeText = level?.let{"$it%"},
                             actionIntentAction = Intent.ACTION_POWER_USAGE_SUMMARY,
                         ),
                     )
@@ -128,8 +128,8 @@ class SystemEventMonitor(
                             SystemEventPayload(
                                 type = SystemEventType.BATTERY_LOW,
                                 title = context.getString(R.string.event_battery_low),
-                                subtitle = "$level% • Connect charger",
-                                collapsedBadgeText = "$level%",
+                                subtitle = level?.let{"$it% • Connect charger"} ?: "Connect charger",
+                                collapsedBadgeText = level?.let{"$it%"},
                                 actionIntentAction = Settings.ACTION_BATTERY_SAVER_SETTINGS,
                             ),
                         )
@@ -386,23 +386,16 @@ class SystemEventMonitor(
         )
         val initialRawLevel = initialStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val initialScale = initialStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val initialLevel = if (initialScale > 0 && initialRawLevel >= 0) (initialRawLevel * 100 / initialScale) else 0
+        val initialLevel = com.ekoehler.expressivecutout.nexora.ChargeRate.percent(initialRawLevel,initialScale) ?: getBatteryLevel(context)
         val initialPlugged = initialStatus?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
         val initialBatteryStatus = initialStatus?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val initialCap = getBatteryChargeCap(context)
-        BatteryBus.publish(
-            BatteryStatus(
-                initialLevel,
-                initialPlugged == BatteryManager.BATTERY_PLUGGED_AC ||
-                    initialPlugged == BatteryManager.BATTERY_PLUGGED_USB ||
-                    initialPlugged == BatteryManager.BATTERY_PLUGGED_WIRELESS,
-            ),
-        )
+        BatteryBus.publish(initialLevel?.let{BatteryStatus(it,initialPlugged!=0)})
 
         // Seed state so an already-full battery on service start does not fire a spurious event
         isFullyChargedState = initialPlugged > 0 && (
             initialBatteryStatus == BatteryManager.BATTERY_STATUS_FULL ||
-                initialLevel >= initialCap
+                (initialLevel!=null && initialLevel >= initialCap)
         )
 
         // These are all protected system broadcasts, so the receiver is exported.
@@ -550,7 +543,7 @@ class SystemEventMonitor(
         IslandEventBus.emit(CutoutSignal.System(payload))
 
     /** Reads the current battery capacity (0..100) using [BatteryManager]. */
-    private fun getBatteryLevel(context: Context): Int {
+    private fun getBatteryLevel(context: Context): Int? {
         val batteryManager = context.getSystemService<BatteryManager>()
         val capacity = batteryManager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         if (capacity != null && capacity in 0..100) {
@@ -564,10 +557,7 @@ class SystemEventMonitor(
         )
         val level = batteryStatus?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryStatus?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
-        if (level >= 0 && scale > 0) {
-            return (level * 100 / scale)
-        }
-        return 100
+        return com.ekoehler.expressivecutout.nexora.ChargeRate.percent(level,scale)
     }
 
     /** Resolves the charging source label (Fast charging / Wireless / USB) from the sticky battery broadcast. */
@@ -579,7 +569,7 @@ class SystemEventMonitor(
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         when (status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)) {
-            BatteryManager.BATTERY_PLUGGED_AC -> "Fast charging"
+            BatteryManager.BATTERY_PLUGGED_AC -> "Wired charging"
             BatteryManager.BATTERY_PLUGGED_USB -> "USB charging"
             BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Wireless charging"
             else -> null
@@ -663,14 +653,15 @@ class SystemEventMonitor(
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
         val isPlugged = plugged != 0
 
-        val level = if (scale > 0 && rawLevel >= 0) (rawLevel.toLong()*100L/scale).coerceIn(0L,100L).toInt() else getBatteryLevel(context)
-        BatteryBus.publish(BatteryStatus(level, isPlugged))
+        val level = com.ekoehler.expressivecutout.nexora.ChargeRate.percent(rawLevel,scale) ?: getBatteryLevel(context)
+        BatteryBus.publish(level?.let{BatteryStatus(it,isPlugged)})
 
         if (!isPlugged) {
             isFullyChargedState = false
             return
         }
 
+        if(level==null)return
         val cap = getBatteryChargeCap(context)
 
         val isStatusFull = status == BatteryManager.BATTERY_STATUS_FULL
