@@ -1669,6 +1669,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private fun requestEffectFrame(maxHz:Float=Float.MAX_VALUE){
             if(!displayVisible || !isAttachedToWindow)return
             val hz=min(PerformancePolicy.effectHz(performance.tier,displayHz()),maxHz)
+            if(!hz.isFinite() || hz<=0f)return
             val interval=1000f/hz
             if(geometry?.isRunning==true){performance.resetCadence();return}
             previousEffectHz=hz

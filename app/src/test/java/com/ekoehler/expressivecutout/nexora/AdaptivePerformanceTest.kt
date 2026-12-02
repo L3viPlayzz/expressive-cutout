@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AdaptivePerformanceTest{
+    @Test fun unknownPerformanceOverrideUsesAuto(){
+        assertEquals("auto",PerformancePolicy.normalizeOverride(null))
+        assertEquals("auto",PerformancePolicy.normalizeOverride("invalid"))
+        assertEquals("LITE",PerformancePolicy.normalizeOverride("lite"))
+    }
     @Test fun baselineFitsOldAndNewDevices(){
         assertEquals(PerformanceTier.LITE,PerformancePolicy.initial(2048,4,true,29))
         assertEquals(PerformanceTier.BALANCED,PerformancePolicy.initial(6144,8,false,34))

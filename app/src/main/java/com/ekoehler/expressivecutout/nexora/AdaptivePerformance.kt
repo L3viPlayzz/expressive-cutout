@@ -30,6 +30,8 @@ internal object PerformancePolicy{
         }
         return PerformanceTier.entries[min(base.ordinal,limit.ordinal)]
     }
+    /** Invalid or unknown overrides must preserve automatic cadence adaptation. */
+    fun normalizeOverride(value:String?):String=PerformanceTier.entries.firstOrNull{it.name.equals(value,true)}?.name ?: "auto"
     fun lower(tier:PerformanceTier)=PerformanceTier.entries[(tier.ordinal-1).coerceAtLeast(0)]
     fun higher(tier:PerformanceTier)=PerformanceTier.entries[(tier.ordinal+1).coerceAtMost(PerformanceTier.ULTRA.ordinal)]
     fun effectHz(tier:PerformanceTier,displayHz:Float):Float=min(tier.effectsHz.toFloat(),displayHz.takeIf{it.isFinite() && it>=24f} ?: 60f)
@@ -75,7 +77,7 @@ internal class AdaptivePerformance(context:Context){
         saver=power?.isPowerSaveMode==true
         thermal=runCatching{power?.currentThermalStatus ?: 0}.getOrDefault(0)
         val base=PerformancePolicy.initial(totalMiB,cores,lowRam,Build.VERSION.SDK_INT)
-        val override=if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV)prefs.getString("performance_override","auto") ?: "auto" else "auto"
+        val override=if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV)PerformancePolicy.normalizeOverride(prefs.getString("performance_override","auto")) else "auto"
         if(override!=previousOverride){previousOverride=override;cadenceCap=PerformanceTier.ULTRA;resetCadence()}
         val chosen=PerformanceTier.entries.firstOrNull{it.name.equals(override,true)} ?: base
         limit=PerformancePolicy.ceiling(chosen,availableMiB,memory.lowMemory || now<trimUntil,saver,thermal)
@@ -92,7 +94,7 @@ internal class AdaptivePerformance(context:Context){
         if(expectedMs<=0f || lastDraw<=0L){lastDraw=now;return false}
         val gap=(now-lastDraw).toFloat();lastDraw=now
         val expected=expectedMs;expectedMs=0f
-        if(gap<expected*.5f || gap>250f){if(gap>250f)resetCadence();return false}
+        if(gap<expected*.5f || gap>250f || gap<=0f){if(gap>250f || gap<=0f)resetCadence();return false}
         intervals++
         if(PerformancePolicy.lateInterval(gap,expected))late++
         if(intervals<48)return false
@@ -101,17 +103,17 @@ internal class AdaptivePerformance(context:Context){
         badWindows=if(slow)badWindows+1 else 0
         goodWindows=if(good)goodWindows+1 else 0
         intervals=0;late=0
-        if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV && (prefs.getString("performance_override","auto") ?: "auto")!="auto")return false
+        if(com.ekoehler.expressivecutout.BuildConfig.NEXORA_DEV && PerformancePolicy.normalizeOverride(prefs.getString("performance_override","auto"))!="auto")return false
         val old=tier
         if(badWindows>=2 && now-lastStep>=5000L && tier!=PerformanceTier.LITE){
             cadenceCap=PerformancePolicy.lower(tier);badWindows=0;goodWindows=0
         }else if(goodWindows>=3 && now-lastStep>=20000L && cadenceCap.ordinal<limit.ordinal){
-            cadenceCap=PerformancePolicy.higher(tier);badWindows=0;goodWindows=0
+            cadenceCap=PerformancePolicy.higher(cadenceCap);badWindows=0;goodWindows=0
         }else return false
         refresh(displayHz,true)
         return old!=tier
     }
-    fun requested(now:Long,interval:Float){lastDraw=now;expectedMs=interval}
+    fun requested(now:Long,interval:Float){if(interval.isFinite() && interval>0f){lastDraw=now;expectedMs=interval}else resetCadence()}
     fun resetCadence(){lastDraw=0L;expectedMs=0f;intervals=0;late=0;badWindows=0;goodWindows=0}
     /** Temporarily cap effects during memory pressure without permanently lowering the cadence profile. */
     fun onTrim(){trimUntil=SystemClock.uptimeMillis()+30000L;refresh(displayHz,true)}

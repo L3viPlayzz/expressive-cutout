@@ -118,3 +118,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 135 (gestures)
 - Cancel stale or interrupted input on a new touch, lock, pause or multiple pointers; reject invalid geometry and out-of-range inbox rows.
+
+## Stability round — build 136 (adaptive performance)
+- Unknown or obsolete manual profiles resolve to auto; reject invalid frame intervals and advance the cadence ceiling rather than a temporary pressure tier. Test recovery from temporary heat or memory pressure.
