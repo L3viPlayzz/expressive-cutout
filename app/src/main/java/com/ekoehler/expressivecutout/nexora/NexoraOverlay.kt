@@ -171,6 +171,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private var mutedApps:Set<String> = emptySet()
     private var foregroundPackage:String?=null
     private fun hidePlayer(pkg:String?)=NexoraPolicy.hideDuplicate(enabled("hide_in_player"),foregroundPackage,pkg)
+    /** The lock screen may show active music only, never paused sessions or notification content. */
+    private fun lockMusicCard():Card? {
+        val media=NowPlayingBus.state.value ?: return null
+        if(!NexoraPolicy.lockMusicVisible(enabled("music"),enabled("music_on_lock"),media.isPlaying,focused(),media.packageName in mutedApps))return null
+        return Card("music",media.title ?: "Now playing",media.artist.orEmpty(),VIOLET,packageName=media.packageName)
+    }
     private fun systemCallOnly(pkg:String?)=pkg!=null && pkg!=service.packageName && FinalDesign.systemCall(prefs.getString("active_call_mode","auto") ?: "auto",Build.MANUFACTURER,Build.MODEL,Build.VERSION.SDK_INT,pkg)
     private fun hideCall(pkg:String?)=!(BuildConfig.NEXORA_DEV && pkg==service.packageName) && NexoraPolicy.hideDuplicate(enabled("hide_in_dialer"),foregroundPackage,pkg)
     private fun focused()=enabled("focus_mode",false)
@@ -311,12 +317,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
     private fun displayAwake():Boolean = NexoraPolicy.canDraw(power.isInteractive, displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_ON)
     private val displayListener = object:android.hardware.display.DisplayManager.DisplayListener {
         override fun onDisplayAdded(id:Int)=Unit
-        override fun onDisplayRemoved(id:Int){if(id==Display.DEFAULT_DISPLAY){removeNotch();remove()}}
+        override fun onDisplayRemoved(id:Int){if(id==Display.DEFAULT_DISPLAY){render()}}
         override fun onDisplayChanged(id:Int){
             if(id==Display.DEFAULT_DISPLAY) {
                 updateDisplayHz()
-                if(!displayAwake()) { displayVisible=false; handler.removeCallbacks(refresh); cancelNotchGesture();removeNotch();remove() }
-                else render()
+                // Use the same teardown on display sleep as on screen-off broadcasts.
+                render()
             }
         }
     }
@@ -329,6 +335,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         lastUnlockAt=now
         hadLockedScreen=false
         if(focused())return
+        // Keep playing music in place across unlock rather than interrupting it with a signature.
+        if(lockMusicCard()!=null){render();return}
         // A confirmed OS unlock, never an inferred face scan or a fake authentication prompt.
         activate(Card("unlock","Unlocked","Device unlocked",GREEN),now)
         render()
@@ -591,7 +599,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(it.kind in setOf("message","progress") && !enabled("message_text")) result.add(it.copy(title=it.packageName?.let{pkg->runCatching{service.packageManager.getApplicationLabel(service.packageManager.getApplicationInfo(pkg,0)).toString()}.getOrNull()} ?: "Notification",detail="",actions=emptyList())) else if(locked && it.kind=="connect")result.add(it.copy(detail="",badge=null)) else result.add(chargingCard(it))
         }
         if (locked) {
-            if(enabled("lock_wake",false) && enabled("events") && keyguard.isDeviceLocked && result.none{it.kind=="lock" || it.kind=="unlock"} && !ringing())result.add(Card("lock","Locked","Unlock your device",VIOLET))
+            lockMusicCard()?.let{result.add(it)}
+            if(enabled("lock_wake",false) && enabled("events") && keyguard.isDeviceLocked && result.none{it.kind=="lock" || it.kind=="unlock" || it.kind=="music"} && !ringing())result.add(Card("lock","Locked","Unlock your device",VIOLET))
             OnCallBus.state.value?.takeIf{!it.ongoing || !systemCallOnly(it.packageName)}?.let { result.add(Card("call",if(it.ongoing)"On call" else "Incoming call",if(it.ongoing)"Call in progress" else "Unlock to view",GREEN)) }
             return result
         }
@@ -744,8 +753,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
         selection = selection.coerceIn(0, all.lastIndex)
         if(keyguard.isKeyguardLocked && !ringing()) {
-            val lockIndex=all.indexOfFirst{it.kind=="unlock" || it.kind=="energy"}.takeIf{it>=0} ?: all.indexOfFirst{it.kind=="lock"}
-            if(lockIndex>=0){selection=lockIndex;if(all[lockIndex].kind=="lock")expanded=false}
+            val lockIndex=NexoraPolicy.lockActivityIndex(all.map{it.kind})
+            if(lockIndex>=0){selection=lockIndex;if(all[lockIndex].kind=="lock" || all[lockIndex].kind=="music"){expanded=false;autoCollapseAt=0L;autoFocus=null}}
         }
         val next = all[selection]
         val changed = current?.identity()!=next.identity() || ((next.kind=="music" || next.kind=="message") && (current?.title!=next.title || current?.detail!=next.detail || current?.packageName!=next.packageName))
@@ -1627,9 +1636,9 @@ class NexoraOverlay(private val service: AccessibilityService) {
             fusionShader.setLocalMatrix(fusionMatrix);color(Color.WHITE,(255*e*f).toInt());paint.shader=fusionShader;canvas.drawRect(0f,0f,w,h,paint);paint.shader=null
         }
         private var previousEffectHz=0f
-        private fun requestEffectFrame(){
+        private fun requestEffectFrame(maxHz:Float=Float.MAX_VALUE){
             if(!displayVisible || !isAttachedToWindow)return
-            val hz=PerformancePolicy.effectHz(performance.tier,displayHz())
+            val hz=min(PerformancePolicy.effectHz(performance.tier,displayHz()),maxHz)
             val interval=1000f/hz
             if(geometry?.isRunning==true){performance.resetCadence();return}
             previousEffectHz=hz
@@ -1677,7 +1686,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                 if(w>dp(105f)) musicLayout(canvas,w,h,expansion,age)
                 val playing=NowPlayingBus.state.value?.isPlaying==true
                 val artAnimating=performance.tier!=PerformanceTier.LITE && (previousAlbum!=null || previousAtmosphere!=null) && SystemClock.uptimeMillis()-albumChangedAt<350L
-                if(!reducedMotion && (age<1.3f || artAnimating || (!open && playing) || (!open && card.demoId!=null) || (open && playing && performance.tier==PerformanceTier.ULTRA)))requestEffectFrame()
+                if(!reducedMotion && (age<1.3f || artAnimating || (!open && playing) || (!open && card.demoId!=null) || (open && playing && performance.tier==PerformanceTier.ULTRA)))requestEffectFrame(if(keyguard.isKeyguardLocked)15f else Float.MAX_VALUE)
                 else if(pendingSeek!=null)postInvalidateDelayed(100L)
                 else if(open && playing)postInvalidateDelayed(if(reducedMotion)1000L else 250L)
                 return

@@ -536,6 +536,7 @@ class NexoraActivity : ComponentActivity() {
             "activities"->{
                 pageFrame("Live activities","Choose what can appear on the Island.")
                 toggle("Sound Flow","Album art, transport and playback progress","music")
+                toggle("Music on lock screen","Show album art and playback activity before unlocking","music_on_lock")
                 toggle("Hide in music app","Avoid duplicate controls while the player is open","hide_in_player")
                 toggle("Timers","Supported clock app timers and stopwatches","timers")
                 toggle("Signature events","Master switch for system events","events")

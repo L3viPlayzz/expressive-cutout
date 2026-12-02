@@ -3,6 +3,17 @@ package com.ekoehler.expressivecutout.nexora
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
     const val NOTIFICATION_DWELL_MS=3000L
+    /** Respect the master music switch, lock-screen preference, Focus and app exclusions. */
+    fun lockMusicVisible(music:Boolean,lockMusic:Boolean,playing:Boolean,focus:Boolean,muted:Boolean):Boolean =
+        music && lockMusic && playing && !focus && !muted
+    /** Incoming calls are handled before this; temporary power events outrank passive music. */
+    fun lockActivityIndex(kinds:List<String>):Int {
+        for(kind in listOf("energy","call","music","lock","unlock")){
+            val index=kinds.indexOf(kind)
+            if(index>=0)return index
+        }
+        return -1
+    }
     /** Horizontal row dismissal must not be confused with vertical scrolling. */
     fun inboxSwipe(dx:Float,dy:Float,threshold:Float):Boolean =
         dx.isFinite() && dy.isFinite() && threshold.isFinite() && threshold>0f && kotlin.math.abs(dx)>=threshold && kotlin.math.abs(dx)>kotlin.math.abs(dy)*1.35f

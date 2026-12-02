@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun lockMusicRespectsPlaybackAndPrivacySettings(){
+        assertTrue(NexoraPolicy.lockMusicVisible(true,true,true,false,false))
+        assertFalse(NexoraPolicy.lockMusicVisible(false,true,true,false,false))
+        assertFalse(NexoraPolicy.lockMusicVisible(true,false,true,false,false))
+        assertFalse(NexoraPolicy.lockMusicVisible(true,true,false,false,false))
+        assertFalse(NexoraPolicy.lockMusicVisible(true,true,true,true,false))
+        assertFalse(NexoraPolicy.lockMusicVisible(true,true,true,false,true))
+        assertEquals(1,NexoraPolicy.lockActivityIndex(listOf("lock","music")))
+        assertEquals(1,NexoraPolicy.lockActivityIndex(listOf("music","energy")))
+        assertEquals(1,NexoraPolicy.lockActivityIndex(listOf("music","call")))
+        assertEquals(-1,NexoraPolicy.lockActivityIndex(emptyList()))
+    }
     @Test fun inboxSwipeRequiresDeliberateHorizontalMotion(){
         assertEquals(3000L,NexoraPolicy.NOTIFICATION_DWELL_MS)
         assertTrue(NexoraPolicy.inboxSwipe(90f,12f,60f))

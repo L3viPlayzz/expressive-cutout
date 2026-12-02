@@ -83,3 +83,9 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Verify ordinary notifications expand for three seconds then morph directly away; ongoing live activities may remain visible.
 - Verify notch standby draws only the indicator, and horizontal inbox swipes hide only the selected notification revision in the overlay. Android retains notifications; process restart restores the overlay snapshot.
 - Test silent notifications, DND, notification access, per-app exclusions, multiple simultaneous posts and reply actions (only supported Android RemoteInput actions).
+
+## Sound Flow lock-screen continuity
+- Start playback, lock the device, wake without authentication: compact album art and wave should appear on a fully awake lock screen. Check Pixel and One UI devices with secure lock and notification access.
+- Unlock while playing: keep music without an intervening unlock signature. Respect foreground-player hiding after unlock.
+- Pause or end playback, enable Focus, mute the player, or disable Music on lock screen: the lock card disappears. No overlay on AOD or dark display; lock-screen media stays passive and no notification contents appear.
+- Verify calls and temporary power events retain priority; reduced motion and adaptive performance remain active. Lock-screen effect cadence is capped at 15 Hz.
