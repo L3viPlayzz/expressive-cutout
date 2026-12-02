@@ -943,7 +943,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }else android.widget.Toast.makeText(service,"Reply unavailable",android.widget.Toast.LENGTH_SHORT).show()
     }
     private fun tap(x: Float, y: Float) {
-        if(keyguard.isKeyguardLocked || !displayAwake() || !enabled("enabled"))return
+        if(keyguard.isKeyguardLocked || !displayAwake() || !enabled("enabled") || !x.isFinite() || !y.isFinite())return
         val c = current ?: return
         if(c.kind in setOf("message","progress","inbox") && (focused() || !enabled("notifications") || !notificationCardAllowed(c)))return
         if(c.kind !in setOf("energy","message","progress","inbox")){autoCollapseAt=0L; autoFocus=null}
@@ -1859,9 +1859,11 @@ class NexoraOverlay(private val service: AccessibilityService) {
             if(event.actionMasked==MotionEvent.ACTION_OUTSIDE){if(inboxOpen)closeInbox();return true}
             if(preview)return true
             if(geometry?.isRunning==true || leaving){cancelInput();return true}
-            if(keyguard.isKeyguardLocked || !displayAwake())return false
+            if(keyguard.isKeyguardLocked || !displayAwake() || !enabled("enabled")){cancelInput();return false}
             val localX=event.rawX-visualX;val localY=event.rawY-visualY
+            if(!localX.isFinite() || !localY.isFinite()){cancelInput();return false}
             if(event.actionMasked==MotionEvent.ACTION_DOWN){
+                cancelInput()
                 val pad=dp(6f)
                 touchActive=false
                 notchRoute=notchAllowed() && geometry?.isRunning!=true && localY in 0f..topHeight &&
@@ -1896,7 +1898,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     inboxDrag=false;inboxSwipe=0f;inboxDownRevision=null;inboxStartScroll=inboxScroll
                     inboxListTouch=card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f)
                     if(inboxListTouch){inboxVelocity=android.view.VelocityTracker.obtain();inboxVelocity?.addMovement(event)}
-                    inboxDownKey=if(card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))inboxRows.getOrNull(((localY-topHeight-dp(32f)+inboxScroll)/dp(48f)).toInt())?.key else null
+                    inboxDownKey=if(card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))NexoraPolicy.inboxIndex(localY-topHeight-dp(32f)+inboxScroll,dp(48f),inboxRows.size)?.let{inboxRows[it].key} else null
                     inboxDownRevision=inboxRows.firstOrNull{it.key==inboxDownKey}?.postTimeMs
                     if(touchActive && card.kind!="inbox" && enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     if(card.kind=="inbox")invalidate()
@@ -1914,7 +1916,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     }
                     return true
                 }
-                MotionEvent.ACTION_POINTER_DOWN->{touchActive=false;inboxVelocity?.recycle();inboxVelocity=null;return true}
+                MotionEvent.ACTION_POINTER_DOWN->{cancelInput();invalidate();return true}
                 MotionEvent.ACTION_UP->{
                     val valid=touchActive && sameTouchCard() && downExpanded==open && geometry?.isRunning!=true
                     touchActive=false
@@ -1934,7 +1936,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                         }
                         inboxVelocity?.recycle();inboxVelocity=null
                         if(!inboxDrag && maxTravel<ViewConfiguration.get(service).scaledTouchSlop && SystemClock.uptimeMillis()-downTime<ViewConfiguration.getLongPressTimeout()){
-                            val key=if(localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))inboxRows.getOrNull(((localY-topHeight-dp(32f)+inboxScroll)/dp(48f)).toInt())?.key else null
+                            val key=if(localY>=topHeight+dp(32f) && localY<topHeight+dp(212f))NexoraPolicy.inboxIndex(localY-topHeight-dp(32f)+inboxScroll,dp(48f),inboxRows.size)?.let{inboxRows[it].key} else null
                             if(key==inboxDownKey && (key==null || inboxRows.firstOrNull{it.key==key}?.postTimeMs==inboxDownRevision) && (key!=null || localY<topHeight+dp(32f))){if(enabled("haptics"))performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);performClick();tap(localX,localY)}
                         }
                         inboxDrag=false;invalidate();return true

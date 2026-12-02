@@ -87,6 +87,7 @@ internal object NexoraPolicy {
         minOf(requested,room,height).coerceAtLeast(0f)
     /** Gestures use screen coordinates, never coordinates of the animated window. */
     fun gesture(dx:Float,dy:Float,slop:Float,heldMs:Long):Int {
+        if(!dx.isFinite() || !dy.isFinite() || !slop.isFinite() || slop<=0f || heldMs<0L)return 3
         val x=kotlin.math.abs(dx);val y=kotlin.math.abs(dy)
         return when {
             x>=slop && x>y*1.35f -> if(dx<0f)1 else -1

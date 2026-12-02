@@ -115,3 +115,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 134 (lock screen)
 - Test screen wake without authentication, secure unlock, swipe-only keyguard, and active music. An unlock animation requires an observed lock and both Android lock gates clear; do not interrupt a current message or charge animation.
+
+## Stability round — build 135 (gestures)
+- Cancel stale or interrupted input on a new touch, lock, pause or multiple pointers; reject invalid geometry and out-of-range inbox rows.

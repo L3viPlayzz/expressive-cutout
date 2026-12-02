@@ -4,6 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun invalidGestureCannotBecomeTap(){
+        assertEquals(3,NexoraPolicy.gesture(Float.NaN,0f,20f,10L))
+        assertEquals(3,NexoraPolicy.gesture(0f,0f,0f,10L))
+        assertEquals(3,NexoraPolicy.gesture(0f,0f,20f,-1L))
+    }
     @Test fun unlockRequiresObservedLockAndBothGatesClear(){
         assertTrue(NexoraPolicy.confirmedUnlockAllowed(true,true,false,false))
         assertFalse(NexoraPolicy.confirmedUnlockAllowed(false,true,false,false))
