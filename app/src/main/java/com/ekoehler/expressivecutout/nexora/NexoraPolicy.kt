@@ -3,6 +3,12 @@ package com.ekoehler.expressivecutout.nexora
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
     const val NOTIFICATION_DWELL_MS=3000L
+    /** Media updates must not cut short a temporary notification or charging event. */
+    fun protectTransient(kind:String?,now:Long,expiry:Long):Boolean =
+        (kind=="message" || kind=="energy") && now<expiry
+    /** Revisions and visible content must still match when a notification gesture ends. */
+    fun sameTouchCard(oldId:String?,newId:String,oldTime:Long,newTime:Long,oldTitle:String,newTitle:String,oldDetail:String,newDetail:String,notification:Boolean):Boolean =
+        oldId==newId && (!notification || (oldTime==newTime && oldTitle==newTitle && oldDetail==newDetail))
     /** Respect the master music switch, lock-screen preference, Focus and app exclusions. */
     fun lockMusicVisible(music:Boolean,lockMusic:Boolean,playing:Boolean,focus:Boolean,muted:Boolean):Boolean =
         music && lockMusic && playing && !focus && !muted

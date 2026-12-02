@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun mediaUpdatesPreserveTransientNotifications(){
+        assertTrue(NexoraPolicy.protectTransient("message",1000L,3000L))
+        assertTrue(NexoraPolicy.protectTransient("energy",1000L,3000L))
+        assertFalse(NexoraPolicy.protectTransient("message",3000L,3000L))
+        assertFalse(NexoraPolicy.protectTransient("music",1000L,3000L))
+    }
+    @Test fun notificationTouchRejectsUpdatedContent(){
+        assertTrue(NexoraPolicy.sameTouchCard("a","a",1L,1L,"title","title","body","body",true))
+        assertFalse(NexoraPolicy.sameTouchCard("a","a",1L,2L,"title","title","body","body",true))
+        assertFalse(NexoraPolicy.sameTouchCard("a","a",1L,1L,"title","title","body","new",true))
+        assertFalse(NexoraPolicy.sameTouchCard("a","b",1L,1L,"title","title","body","body",false))
+    }
     @Test fun lockMusicRespectsPlaybackAndPrivacySettings(){
         assertTrue(NexoraPolicy.lockMusicVisible(true,true,true,false,false))
         assertFalse(NexoraPolicy.lockMusicVisible(false,true,true,false,false))

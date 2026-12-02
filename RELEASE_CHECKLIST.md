@@ -89,3 +89,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Unlock while playing: keep music without an intervening unlock signature. Respect foreground-player hiding after unlock.
 - Pause or end playback, enable Focus, mute the player, or disable Music on lock screen: the lock card disappears. No overlay on AOD or dark display; lock-screen media stays passive and no notification contents appear.
 - Verify calls and temporary power events retain priority; reduced motion and adaptive performance remain active. Lock-screen effect cadence is capped at 15 Hz.
+
+## Stability freeze
+- Exercise media track changes while a temporary notification is expanded; do not interrupt its three-second dwell. Incoming calls retain priority.
+- Change a notification during a touch; stale controls must not fire. Locking, disabling the Island or entering Focus must prevent notification actions. Verify clear-all removes queued revisions only from NEXORA, not Android.
+- Release only after Consumer/DEV builds, lint, unit tests and real-device interaction, battery and permission tests pass. No new features in this freeze.
