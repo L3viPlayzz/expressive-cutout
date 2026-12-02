@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NexoraPolicyTest {
+    @Test fun unlockRequiresObservedLockAndBothGatesClear(){
+        assertTrue(NexoraPolicy.confirmedUnlockAllowed(true,true,false,false))
+        assertFalse(NexoraPolicy.confirmedUnlockAllowed(false,true,false,false))
+        assertFalse(NexoraPolicy.confirmedUnlockAllowed(true,true,true,false))
+        assertFalse(NexoraPolicy.confirmedUnlockAllowed(true,true,false,true))
+        assertFalse(NexoraPolicy.confirmedUnlockAllowed(true,false,false,false))
+    }
     @Test fun queuedNotificationsRespectCurrentSettings(){
         assertTrue(NexoraPolicy.notificationCardAllowed("message",true,true,true,true,false))
         assertFalse(NexoraPolicy.notificationCardAllowed("message",true,false,true,true,false))

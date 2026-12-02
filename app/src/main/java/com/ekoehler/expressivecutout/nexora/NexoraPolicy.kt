@@ -3,6 +3,9 @@ package com.ekoehler.expressivecutout.nexora
 /** Pure, testable rules used by the renderer and calibration screen. */
 internal object NexoraPolicy {
     const val NOTIFICATION_DWELL_MS=3000L
+    /** Waking a device is not proof of an unlock; both Android lock gates must be clear. */
+    fun confirmedUnlockAllowed(wasLocked:Boolean,awake:Boolean,keyguardLocked:Boolean,deviceLocked:Boolean):Boolean =
+        wasLocked && awake && !keyguardLocked && !deviceLocked
     /** Pending and visible cards must follow the current notification settings. */
     fun notificationCardAllowed(kind:String,notifications:Boolean,silentEnabled:Boolean,progressEnabled:Boolean,silent:Boolean,muted:Boolean):Boolean =
         !muted && (kind !in setOf("message","progress") || (notifications && (silentEnabled || !silent) && (kind!="progress" || progressEnabled)))

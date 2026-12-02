@@ -112,3 +112,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 ## Stability round — build 133 (charging)
 - Check unplug, paused charging, status unknown and a charger switch while measurements are pending; no previous-session wattage may survive.
 - Charging detection accepts nonzero Android plug types and clamps malformed battery percentages. Device current remains a net battery estimate, not adapter power.
+
+## Stability round — build 134 (lock screen)
+- Test screen wake without authentication, secure unlock, swipe-only keyguard, and active music. An unlock animation requires an observed lock and both Android lock gates clear; do not interrupt a current message or charge animation.

@@ -480,7 +480,8 @@ class SystemEventMonitor(
 
     private fun onScreenOff() {
         stopLockPolling()
-        isDeviceCurrentlyLocked = true
+        isDeviceCurrentlyLocked = keyguardManager?.isDeviceLocked == true || keyguardManager?.isKeyguardLocked == true
+        if(!isDeviceCurrentlyLocked)return
         emit(
             SystemEventPayload(
                 type = SystemEventType.DEVICE_LOCKED,
@@ -492,7 +493,7 @@ class SystemEventMonitor(
     }
 
     private fun onScreenOn() {
-        val locked = keyguardManager?.isDeviceLocked == true
+        val locked = keyguardManager?.isDeviceLocked == true || keyguardManager?.isKeyguardLocked == true
         if (locked) {
             isDeviceCurrentlyLocked = true
             startLockPolling()
@@ -506,7 +507,7 @@ class SystemEventMonitor(
 
     private fun onUserPresent() {
         stopLockPolling()
-        if (isDeviceCurrentlyLocked) {
+        if (isDeviceCurrentlyLocked && keyguardManager?.isKeyguardLocked != true && keyguardManager?.isDeviceLocked != true) {
             isDeviceCurrentlyLocked = false
             emitUnlocked()
         }
@@ -517,7 +518,7 @@ class SystemEventMonitor(
         lockPollingJob = scope.launch {
             while (isActive) {
                 delay(LOCK_POLL_INTERVAL_MS)
-                val locked = keyguardManager?.isDeviceLocked == true
+                val locked = keyguardManager?.isDeviceLocked == true || keyguardManager?.isKeyguardLocked == true
                 if (!locked) {
                     if (isDeviceCurrentlyLocked) {
                         isDeviceCurrentlyLocked = false

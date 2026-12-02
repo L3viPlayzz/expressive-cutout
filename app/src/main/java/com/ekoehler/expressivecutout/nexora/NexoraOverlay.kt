@@ -330,7 +330,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         }
     }
     private fun confirmedUnlock(){
-        if(!displayAwake() || keyguard.isDeviceLocked)return
+        if(!NexoraPolicy.confirmedUnlockAllowed(hadLockedScreen,displayAwake(),keyguard.isKeyguardLocked,keyguard.isDeviceLocked))return
         hadLockedScreen=false
         if(!enabled("enabled") || !enabled("events") || !enabled("event_unlock",true) || ringing())return
         val now=SystemClock.uptimeMillis()
@@ -339,7 +339,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         hadLockedScreen=false
         if(focused())return
         // Keep playing music in place across unlock rather than interrupting it with a signature.
-        if(lockMusicCard()!=null){render();return}
+        if(lockMusicCard()!=null || NexoraPolicy.protectTransient(flash?.kind,now,flashUntil)){render();return}
         // A confirmed OS unlock, never an inferred face scan or a fake authentication prompt.
         activate(Card("unlock","Unlocked","Device unlocked",GREEN),now)
         render()
@@ -356,7 +356,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             } else {
                 when(intent?.action){
                     android.content.Intent.ACTION_BATTERY_CHANGED -> refreshBattery(intent)
-                    android.content.Intent.ACTION_SCREEN_ON -> {if(plugged)updateChargeRate();if(keyguard.isDeviceLocked)hadLockedScreen=true else if(hadLockedScreen)confirmedUnlock()}
+                    android.content.Intent.ACTION_SCREEN_ON -> {if(plugged)updateChargeRate();if(keyguard.isDeviceLocked || keyguard.isKeyguardLocked)hadLockedScreen=true else if(hadLockedScreen)confirmedUnlock()}
                     android.content.Intent.ACTION_USER_PRESENT -> if(hadLockedScreen)confirmedUnlock()
                 }
                 render()
@@ -379,7 +379,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         updateDisplayHz();syncPerformance(true)
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         NexoraCalibration.integrationEnabled.value=enabled("enabled")
-        hadLockedScreen=keyguard.isDeviceLocked
+        hadLockedScreen=keyguard.isDeviceLocked || keyguard.isKeyguardLocked
         displayListenerRegistered=runCatching{displayManager?.registerDisplayListener(displayListener,handler);displayManager!=null}.getOrDefault(false)
         val filter = android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_SCREEN_OFF)
@@ -400,7 +400,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     val t = signal.type.name
                     if(!BuildConfig.NEXORA_DEV && (t.startsWith("ADB_") || t.startsWith("WIRELESS_DEBUGGING_")))return@collect
                     if(t=="CHARGING_STOPPED"){chargeSession++;stopChargeSampling();pending.removeAll{it.second.eventType=="CHARGING_STARTED" && it.second.demoId==null};if(flash?.eventType=="CHARGING_STARTED" && flash?.demoId==null){flash=null;flashUntil=0L;autoCollapseAt=0L;autoFocus=null;expanded=false;selectedId=null};scheduleRender();return@collect}
-                    if(t=="DEVICE_LOCKED"){hadLockedScreen=true;return@collect}
+                    if(t=="DEVICE_LOCKED"){hadLockedScreen=hadLockedScreen || keyguard.isDeviceLocked || keyguard.isKeyguardLocked;return@collect}
                     if(t=="DEVICE_UNLOCKED"){confirmedUnlock();return@collect}
                     val kind = when {
                         t.startsWith("CHARGING") || t == "BATTERY_LOW" -> "energy"
@@ -506,7 +506,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
         } }
         scope.launch { RunningTimerBus.state.collect { if(it==null)timerIntent=null;scheduleRender() } }
         scope.launch { DeviceLockBus.locked.collect { locked ->
-            if(locked){inboxOpen=false;inboxRows=emptyList();cancelNotchGesture();removeNotch();hadLockedScreen=true;flash=null;pending.clear();browsing=false;expanded=false;autoCollapseAt=0L;autoFocus=null}
+            if(locked){inboxOpen=false;inboxRows=emptyList();cancelNotchGesture();removeNotch();hadLockedScreen=hadLockedScreen || keyguard.isDeviceLocked || keyguard.isKeyguardLocked;flash=null;pending.clear();browsing=false;expanded=false;autoCollapseAt=0L;autoFocus=null}
             else if(hadLockedScreen)confirmedUnlock()
             render()
         } }
