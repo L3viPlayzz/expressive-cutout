@@ -69,6 +69,7 @@ object TimerNotificationParser {
         val actions = notification.actions.orEmpty().mapNotNull { action ->
             val label = action.title?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val intent = action.actionIntent ?: return@mapNotNull null
+            if(!action.remoteInputs.isNullOrEmpty() || !action.dataOnlyRemoteInputs.isNullOrEmpty() || (android.os.Build.VERSION.SDK_INT>=31 && action.isAuthenticationRequired))return@mapNotNull null
             CutoutSignal.Notification.Action(label, intent)
         }
 

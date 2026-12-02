@@ -143,3 +143,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 143 (call actions)
 - Keep real call action lists in the live state, refresh on every notification update, and re-resolve the exact notification revision before dispatching a call action. Reject changed call state during a gesture and preserve isolated DEV simulation.
+
+## Stability round — build 144 (timers)
+- Bind the timer control and open intent to the current live notification and reject a timer changed during a gesture. Do not retain the old call launch intent after a real call revision loses its content intent.

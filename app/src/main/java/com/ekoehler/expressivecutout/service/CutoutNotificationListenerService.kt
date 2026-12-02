@@ -928,6 +928,7 @@ class CutoutNotificationListenerService : NotificationListenerService() {
                 label = timer.label,
                 actions = timer.actions,
                 countsUp = timer.countsUp,
+                notificationKey=sbn.key,packageName=sbn.packageName,postTimeMs=sbn.postTime,contentIntent=sbn.notification.contentIntent,
             ),
         )
         if (sbn.key != currentTimerKey) {
@@ -1057,6 +1058,17 @@ class CutoutNotificationListenerService : NotificationListenerService() {
         internal fun replyStillValid(ticket:ReplyTicket):Boolean=replyTicket(ticket.key,ticket.pkg,ticket.postTime)?.let{current->
             current.action==ticket.action && current.resultKey==ticket.resultKey && QuickReplyPolicy.sameRevision(ticket.postTime,current.postTime,ticket.title,current.title,ticket.body,current.body)
         }==true
+        /** Timer controls must still belong to the exact live timer notification. */
+        internal fun sendTimerAction(timer:RunningTimer,expected:android.app.PendingIntent):Boolean{
+            val listener=instance ?: return false
+            return runCatching{
+                val key=timer.notificationKey ?: return@runCatching false
+                if(RunningTimerBus.state.value!=timer || listener.currentTimerKey!=key || listener.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked!=false)return@runCatching false
+                val item=listener.getActiveNotifications(arrayOf(key))?.firstOrNull{it.key==key && it.packageName==timer.packageName && it.postTime==timer.postTimeMs && TimerNotificationParser.isTimer(it)} ?: return@runCatching false
+                val action=item.notification.actions.orEmpty().firstOrNull{it.actionIntent==expected && it.remoteInputs.isNullOrEmpty() && it.dataOnlyRemoteInputs.isNullOrEmpty() && (android.os.Build.VERSION.SDK_INT<31 || !it.isAuthenticationRequired)} ?: return@runCatching false
+                action.actionIntent.send();true
+            }.getOrDefault(false)
+        }
         /** Call actions are valid only for the current live call and current notification revision. */
         internal fun sendCallAction(call:OnCall,expected:android.app.PendingIntent):Boolean{
             val listener=instance ?: return false

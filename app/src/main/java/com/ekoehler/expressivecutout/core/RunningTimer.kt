@@ -45,4 +45,8 @@ data class RunningTimer(
     val actions: List<CutoutSignal.Notification.Action> = emptyList(),
     /** True for a count-up timer (stopwatch) that shows elapsed time, false for a countdown. */
     val countsUp: Boolean = false,
+    val notificationKey:String?=null,
+    val packageName:String?=null,
+    val postTimeMs:Long=0L,
+    val contentIntent:android.app.PendingIntent?=null,
 )
