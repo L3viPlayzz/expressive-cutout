@@ -152,3 +152,6 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 
 ## Stability round — build 146 (artwork)
 - Keep externally supplied media artwork on content/resource URIs, retain bounded decoding and do not log raw icon or URI details. Use the existing album-art size limit for local media artwork rather than the smaller badge limit.
+
+## Stability round — build 147 (DEV notification tests)
+- Actual Android pipeline tests no longer inject synthetic notifications when the listener is disconnected. Require connected services, enabled Island, and posting permission/channel; animation-only demos remain separate. Verify both real messages and test posts.

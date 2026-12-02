@@ -9,7 +9,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.drawable.Icon
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -20,20 +19,17 @@ import com.ekoehler.expressivecutout.core.CutoutSignal
 import com.ekoehler.expressivecutout.core.IslandEventBus
 import com.ekoehler.expressivecutout.core.SystemEventPayload
 import com.ekoehler.expressivecutout.core.SystemEventType
-import com.ekoehler.expressivecutout.overlay.NotificationHeaderResolver
-import com.ekoehler.expressivecutout.service.ProgressData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import android.app.RemoteInput as PlatformRemoteInput
 
 /**
  * Posts a real system notification so the user can confirm notifications work and see how
- * one looks. It also nudges the island directly: the listener deliberately ignores the
- * app's own posts, so we emit the preview signal here to guarantee the island reacts.
+ * one looks. Real notification tests only use Android's notification listener; synthetic
+ * animation previews live separately in the Motion Lab.
  */
 object TestNotifier {
 
@@ -56,7 +52,6 @@ object TestNotifier {
     private const val PROGRESS_MAX = 100
     private const val PROGRESS_STEP = 5
     private const val PROGRESS_SWEEP_MS = 5_000L
-    private const val PROGRESS_KEY = "test-progress"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var progressJob: Job? = null
@@ -105,48 +100,7 @@ object TestNotifier {
             )
             .build()
 
-        if (canPost(context)) {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
-        }
-
-        val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
-            ?: context.getString(R.string.app_name)
-        val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(0L)
-
-        // Show it on the island immediately, regardless of the listener's self-filter, wiring the
-        // same buttons so the user can try inline reply straight from the island.
-        IslandEventBus.emit(
-            CutoutSignal.Notification(
-                packageName = context.packageName,
-                title = context.getString(R.string.test_notification_title),
-                text = context.getString(R.string.test_notification_text),
-                appName = appName,
-                postTimeMs = postTimeMs,
-                actions = listOf(
-                    CutoutSignal.Notification.Action(
-                        title = context.getString(R.string.test_notification_action_reply),
-                        intent = replyIntent,
-                        reply = CutoutSignal.Notification.ReplyInput(
-                            resultKey = TestReplyReceiver.KEY_REPLY,
-                            remoteInputs = listOf(
-                                PlatformRemoteInput.Builder(TestReplyReceiver.KEY_REPLY)
-                                    .setLabel(replyHint)
-                                    .build(),
-                            ),
-                            hint = replyHint,
-                        ),
-                    ),
-                    CutoutSignal.Notification.Action(
-                        title = context.getString(R.string.test_notification_action_mark_read),
-                        intent = markReadIntent,
-                    ),
-                ),
-                // The same glyph the posted notification carries, so the preview goes through the
-                // real "icon from the notification" path rather than the launcher-icon fallback.
-                smallIcon = Icon.createWithResource(context, R.drawable.ic_stat_island),
-            ),
-        )
+        if (canPost(context)) NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
     }
 
     /**
@@ -195,48 +149,7 @@ object TestNotifier {
             )
             .build()
 
-        if (canPost(context)) {
-            NotificationManagerCompat.from(context).notify(MULTILINE_NOTIFICATION_ID, notification)
-            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
-        }
-
-        val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
-            ?: context.getString(R.string.app_name)
-        val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(0L)
-
-        IslandEventBus.emit(
-            CutoutSignal.Notification(
-                packageName = context.packageName,
-                title = title,
-                text = text,
-                appName = appName,
-                postTimeMs = postTimeMs,
-                actions = listOf(
-                    CutoutSignal.Notification.Action(
-                        title = context.getString(R.string.test_notification_action_reply),
-                        intent = replyIntent,
-                        reply = CutoutSignal.Notification.ReplyInput(
-                            resultKey = TestReplyReceiver.KEY_REPLY,
-                            remoteInputs = listOf(
-                                PlatformRemoteInput.Builder(TestReplyReceiver.KEY_REPLY)
-                                    .setLabel(replyHint)
-                                    .build(),
-                            ),
-                            hint = replyHint,
-                        ),
-                    ),
-                    CutoutSignal.Notification.Action(
-                        title = context.getString(R.string.test_notification_action_mark_read),
-                        intent = markReadIntent,
-                    ),
-                    CutoutSignal.Notification.Action(
-                        title = context.getString(R.string.test_notification_action_archive),
-                        intent = archiveIntent,
-                    ),
-                ),
-                smallIcon = Icon.createWithResource(context, R.drawable.ic_stat_island),
-            ),
-        )
+        if (canPost(context)) NotificationManagerCompat.from(context).notify(MULTILINE_NOTIFICATION_ID, notification)
     }
 
     /**
@@ -263,25 +176,7 @@ object TestNotifier {
             .setTimeoutAfter(TIMEOUT_MS)
             .build()
 
-        if (canPost(context)) {
-            NotificationManagerCompat.from(context).notify(PLAIN_NOTIFICATION_ID, notification)
-            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
-        }
-
-        val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
-            ?: context.getString(R.string.app_name)
-        val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(0L)
-
-        IslandEventBus.emit(
-            CutoutSignal.Notification(
-                packageName = context.packageName,
-                title = title,
-                text = text,
-                appName = appName,
-                postTimeMs = postTimeMs,
-                smallIcon = Icon.createWithResource(context, R.drawable.ic_stat_island),
-            ),
-        )
+        if (canPost(context)) NotificationManagerCompat.from(context).notify(PLAIN_NOTIFICATION_ID, notification)
     }
 
     /**
@@ -321,34 +216,12 @@ object TestNotifier {
             .setTimeoutAfter(TIMEOUT_MS)
             .build()
 
-        if (canPost(context)) {
-            NotificationManagerCompat.from(context).notify(SECOND_NOTIFICATION_ID, notification)
-            if(com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)return
-        }
-
-        val appName = NotificationHeaderResolver.resolveAppName(context, context.packageName)
-            ?: context.getString(R.string.app_name)
-        val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(0L)
-
-        IslandEventBus.emit(
-            CutoutSignal.Notification(
-                packageName = context.packageName,
-                title = title,
-                text = text,
-                appName = appName,
-                postTimeMs = postTimeMs,
-                smallIcon = Icon.createWithResource(context, R.drawable.ic_stat_island_split),
-            ),
-        )
+        if (canPost(context)) NotificationManagerCompat.from(context).notify(SECOND_NOTIFICATION_ID, notification)
     }
 
     /**
-     * Posts a real progress notification and mirrors it onto the island, sweeping the bar from 0 to
-     * [PROGRESS_MAX] over [PROGRESS_SWEEP_MS] so the progress pipeline (extras -> [ProgressData] ->
-     * the cutout) can be watched filling up without waiting on a real download. Each step re-posts
-     * the system notification and re-emits the island signal under a stable [PROGRESS_KEY], which the
-     * overlay updates in place — the same channel a real app re-posting its download uses. Re-tapping
-     * cancels any sweep already running.
+     * Posts real progress notifications under a stable Android notification ID, so the real listener
+     * handles every update. Re-tapping cancels the previous sweep.
      */
     @SuppressLint("MissingPermission")
     fun sendProgress(context: Context) {
@@ -392,27 +265,6 @@ object TestNotifier {
                 if (canPost(appContext)) {
                     NotificationManagerCompat.from(appContext).notify(PROGRESS_NOTIFICATION_ID, notification)
                 }
-
-                val appName = NotificationHeaderResolver.resolveAppName(appContext, appContext.packageName)
-                    ?: appContext.getString(R.string.app_name)
-                val postTimeMs = NotificationHeaderResolver.resolvePostTimeMs(0L)
-
-                if(!canPost(appContext) || !com.ekoehler.expressivecutout.service.CutoutNotificationListenerService.bound.value)IslandEventBus.emit(
-                    CutoutSignal.Notification(
-                        packageName = appContext.packageName,
-                        title = displayTitle,
-                        text = displayText,
-                        key = PROGRESS_KEY,
-                        contentIntent = contentIntent,
-                        smallIcon = Icon.createWithResource(appContext, R.drawable.ic_stat_island),
-                        progressData = ProgressData(
-                            max = PROGRESS_MAX,
-                            current = current,
-                            isIndeterminate = false,
-                            title = displayTitle,
-                        ),
-                    ),
-                )
 
                 if (current >= PROGRESS_MAX) break
                 delay(PROGRESS_SWEEP_MS * PROGRESS_STEP / PROGRESS_MAX)
