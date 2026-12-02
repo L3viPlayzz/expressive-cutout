@@ -221,7 +221,7 @@ class MediaPlaybackMonitor(private val context: Context) {
         if(primary!=artOwner || title!=artTitle || artist!=artArtist || mediaId!=artMediaId || artDirty){
             val changedPlayer=primary!=artOwner
             if(changedPlayer || transportCache==null)transportCache=ControllerTransport(primary)
-            if(changedPlayer){trackCache=null;backgroundCache=null}
+            if(changedPlayer || title!=artTitle || artist!=artArtist || mediaId!=artMediaId){trackCache=null;backgroundCache=null}
             artOwner=primary;artTitle=title;artArtist=artist;artMediaId=mediaId;artDirty=false
             val revision=++artRevision
             artworkJob?.cancel()
@@ -258,7 +258,7 @@ class MediaPlaybackMonitor(private val context: Context) {
             clearPendingShow()
             return
         }
-        val key = "${primary.packageName}|$title|$artist"
+        val key = "${primary.packageName}|${primary.sessionToken}|$mediaId|$title|$artist"
         if (key == lastShownKey) return
         lastShownKey = key
         // Held briefly rather than emitted here: players routinely report STATE_PLAYING a tick or two
@@ -270,12 +270,12 @@ class MediaPlaybackMonitor(private val context: Context) {
             packageName = primary.packageName,
             title = title,
             artist = artist,
-            contentIntent = primary.sessionActivity,
+            contentIntent = runCatching{primary.sessionActivity}.getOrNull(),
         )
         showJob?.cancel()
         showJob = scope.launch {
             delay(SHOW_DEBOUNCE_MS)
-            IslandEventBus.emit(signal)
+            if(registered && watched.containsKey(primary) && primary.isPlaying && lastShownKey==key && NowPlayingBus.state.value?.transport===transportCache)IslandEventBus.emit(signal)
         }
     }
 
@@ -338,7 +338,10 @@ class MediaPlaybackMonitor(private val context: Context) {
     /** Bridges the tile's transport buttons to the active session's controls. */
     private class ControllerTransport(private val controller: MediaController) : MediaTransport {
         override fun previous() {
-            runCatching { controller.transportControls.skipToPrevious() }
+            runCatching {
+                val actions=controller.playbackState?.actions ?: 0L
+                if(actions==0L || actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS!=0L)controller.transportControls.skipToPrevious()
+            }
         }
         override fun seekTo(positionMs:Long):Boolean=runCatching{
             val state=controller.playbackState ?: return@runCatching false
@@ -352,9 +355,9 @@ class MediaPlaybackMonitor(private val context: Context) {
                 val state=controller.playbackState
                 val playing=state?.state==PlaybackState.STATE_PLAYING
                 val action=if(playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
-                if(state==null || state.actions and action != 0L || state.actions and PlaybackState.ACTION_PLAY_PAUSE==0L){
+                if(state==null || state.actions==0L || state.actions and action != 0L){
                     if(playing)controller.transportControls.pause() else controller.transportControls.play()
-                }else{
+                }else if(state.actions and PlaybackState.ACTION_PLAY_PAUSE!=0L){
                     val code=android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                     controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,code))
                     controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,code))
@@ -363,7 +366,10 @@ class MediaPlaybackMonitor(private val context: Context) {
         }
 
         override fun next() {
-            runCatching { controller.transportControls.skipToNext() }
+            runCatching {
+                val actions=controller.playbackState?.actions ?: 0L
+                if(actions==0L || actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L)controller.transportControls.skipToNext()
+            }
         }
     }
 

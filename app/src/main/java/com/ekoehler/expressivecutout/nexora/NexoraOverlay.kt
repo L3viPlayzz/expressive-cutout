@@ -1019,7 +1019,7 @@ class NexoraOverlay(private val service: AccessibilityService) {
             card.demoId?.let{return SeekTarget(null,card.title,card.detail,MusicInteraction.DEMO_DURATION_MS,it)}
             val state=NowPlayingBus.state.value ?: return null
             val duration=state.progress?.durationMs?.takeIf{it>0L} ?: return null
-            if(!state.seekSupported)return null
+            if(!state.seekSupported || state.packageName!=card.packageName || (state.title ?: "Now playing")!=card.title || state.artist.orEmpty()!=card.detail)return null
             return SeekTarget(state.transport,state.title,state.artist,duration,null,state.mediaId)
         }
         private fun beginSeek(x:Float,y:Float):Boolean{
@@ -1148,6 +1148,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
         private var downRevision=0L
         private var downTitle=""
         private var downDetail=""
+        private var downMusicTransport:MediaTransport?=null
+        private var downMusicId:String?=null
         private var downExpanded=false
         private var touchActive=false
         private var notchRoute=false
@@ -1847,7 +1849,12 @@ class NexoraOverlay(private val service: AccessibilityService) {
             } finally { canvas.restore() }
         }
         /** Do not activate controls when the message changed while a finger was down. */
-        private fun sameTouchCard()=NexoraPolicy.sameTouchCard(downCard,card.identity(),downRevision,card.postTimeMs,downTitle,card.title,downDetail,card.detail,card.kind=="message" || card.kind=="progress")
+        private fun sameTouchCard():Boolean {
+            if(!NexoraPolicy.sameTouchCard(downCard,card.identity(),downRevision,card.postTimeMs,downTitle,card.title,downDetail,card.detail,card.kind=="message" || card.kind=="progress" || card.kind=="music"))return false
+            if(card.kind!="music" || card.demoId!=null)return true
+            val media=NowPlayingBus.state.value ?: return false
+            return MusicInteraction.sameSession(downMusicTransport,media.transport,downMusicId,media.mediaId) && media.packageName==card.packageName && (media.title ?: "Now playing")==card.title && media.artist.orEmpty()==card.detail
+        }
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if(event.actionMasked==MotionEvent.ACTION_OUTSIDE){if(inboxOpen)closeInbox();return true}
             if(preview)return true
@@ -1883,6 +1890,8 @@ class NexoraOverlay(private val service: AccessibilityService) {
                     touchActive=geometry?.isRunning!=true
                     downX=event.rawX;downY=event.rawY;downTime=SystemClock.uptimeMillis()
                     downCard=card.identity();downRevision=card.postTimeMs;downTitle=card.title;downDetail=card.detail;downExpanded=open;maxTravel=0f
+                    val downMedia=NowPlayingBus.state.value.takeIf{card.kind=="music" && card.demoId==null}
+                    downMusicTransport=downMedia?.transport;downMusicId=downMedia?.mediaId
                     inboxScroller.forceFinished(true);inboxVelocity?.recycle();inboxVelocity=null
                     inboxDrag=false;inboxSwipe=0f;inboxDownRevision=null;inboxStartScroll=inboxScroll
                     inboxListTouch=card.kind=="inbox" && localY>=topHeight+dp(32f) && localY<topHeight+dp(212f)

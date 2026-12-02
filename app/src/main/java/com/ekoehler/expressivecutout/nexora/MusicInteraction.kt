@@ -6,6 +6,9 @@ internal object MusicInteraction {
     const val RAIL_Y_DP=68f
     const val CONTROL_Y_DP=111f
     const val DEMO_DURATION_MS=240000L
+    /** A gesture belongs to the exact transport and track on which it began. */
+    fun sameSession(previous:Any?,current:Any?,previousMediaId:String?,currentMediaId:String?):Boolean =
+        previous!=null && previous===current && previousMediaId==currentMediaId
     fun fraction(x:Float,width:Float,margin:Float):Float? {
         val span=width-2f*margin
         if(!x.isFinite() || !span.isFinite() || !margin.isFinite() || margin<0f || span<=0f)return null

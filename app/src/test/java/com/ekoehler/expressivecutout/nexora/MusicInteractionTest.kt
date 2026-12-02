@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MusicInteractionTest {
+    @Test fun musicGestureRejectsSessionOrTrackChange(){
+        val first=Any();val second=Any()
+        assertTrue(MusicInteraction.sameSession(first,first,"track1","track1"))
+        assertFalse(MusicInteraction.sameSession(first,second,"track1","track1"))
+        assertFalse(MusicInteraction.sameSession(first,first,"track1","track2"))
+        assertFalse(MusicInteraction.sameSession(null,null,null,null))
+    }
     @Test fun railClampsAndRejectsBadGeometry(){
         assertEquals(0f,MusicInteraction.fraction(-5f,300f,21f)!!,0f)
         assertEquals(.5f,MusicInteraction.fraction(150f,300f,21f)!!,.0001f)

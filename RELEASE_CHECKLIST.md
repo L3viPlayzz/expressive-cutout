@@ -103,3 +103,8 @@ Consumer and DEV debug APKs, unit tests and Android lint. Consumer release AAB a
 - Verify failed or empty notification-action taps do not cancel the 3-second deadline; successful opens and explicit collapse reset it.
 - Toggle silent notifications, progress and excluded apps while cards wait; check that newly disallowed cards do not appear. Dismissed progress stays hidden for that revision.
 - No new features; both product flavors use the same renderer. Device verification and CI required.
+
+## Stability round — build 132 (media)
+- Verify play/pause, skip and seeking while switching between two players or tracks; gestures must not activate a replacement session. Unknown action masks retain compatibility fallback.
+- Check new tracks clear stale cached cover art, delayed show events are still current, and lock-screen playback stays passive. Tests added for media-session identity.
+- CI and physical device verification remain release gates.
