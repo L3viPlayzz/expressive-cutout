@@ -520,10 +520,13 @@ class NexoraOverlay(private val service: AccessibilityService) {
             val previous=snapshotRevisions
             snapshotRevisions=revisions
             if(dismissedInbox.entries.removeAll{revisions[it.key]!=it.value})inboxSource=null
-            if(previous!=null && CutoutNotificationListenerService.bound.value){
+            if(CutoutNotificationListenerService.bound.value){
+                // The first StateFlow snapshot can already contain a freshly posted notification
+                // whose hot SharedFlow event was emitted before this overlay subscribed.
+                // Recover only very recent, unseen revisions; older existing shade entries stay quiet.
                 val wall=System.currentTimeMillis()
                 items.asReversed().forEach{item->
-                    if(NexoraPolicy.recoverNotification(previous[item.key],receivedRevisions[item.key],item.postTimeMs,wall) && notificationAllowed(item.packageName,item.silent)){
+                    if(NexoraPolicy.recoverNotification(previous?.get(item.key),receivedRevisions[item.key],item.postTimeMs,wall) && notificationAllowed(item.packageName,item.silent)){
                         CutoutNotificationListenerService.recoverNotificationSignal(item.key,item.postTimeMs)?.let(::receiveNotification)
                     }
                 }
